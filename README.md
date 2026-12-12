@@ -2,13 +2,12 @@
 
 **An AI agent that chases overdue invoices for a small business: from a spreadsheet and one plain-language request to reviewed, ready-to-send reminder emails. Nothing leaves without the user's explicit approval.**
 
-Edvinci AI Hackathon 2026 · PS-04 · Open innovation track
 
 | | |
 |---|---|
 | **Live app** | https://invoicepilot-n0lc.onrender.com (the free host sleeps when idle; allow about a minute for the first load) |
 | **Demo video (3 min max)** | `[PASTE LINK]` |
-| **Repository** | `[PASTE GITHUB URL]` |
+| **Repository** | `[https://github.com/AMUZZ21/invoice-pilot]` |
 | **Test dataset** | [`datasets/invoice_pilot_databrighten_100_ready.csv`](datasets/invoice_pilot_databrighten_100_ready.csv) (100 invoices, see [Dataset](#dataset)) |
 
 ---
