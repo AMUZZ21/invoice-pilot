@@ -53,7 +53,7 @@ test("convert_currency uses the live rate API and caches it", async () => {
   globalThis.fetch = (async (url: any) => { calls++; assert.match(String(url), /api\.frankfurter\.dev\/v1\/latest\?base=USD&symbols=INR/); return new Response(JSON.stringify({ amount: 1, base: "USD", date: "2026-12-11", rates: { INR: 85 } }), { status: 200 }); }) as any;
   try {
     _clearFxCache();
-    const ctx = ctxOf([inv({ id: "U1", amount: 1200, currency: "USD" })]);
+    const ctx = ctxOf([inv({ id: "U1", amount: 1200, currency: "USD" })], { equivalentCurrency: "INR" });
     const out = JSON.parse(await runToolAsync("convert_currency", { invoice_id: "U1" }, ctx));
     assert.equal(out.inr_equivalent, 102000); assert.equal(out.rate_date, "2026-12-11");
     await runToolAsync("convert_currency", { invoice_id: "U1" }, ctx);
@@ -65,14 +65,14 @@ test("convert_currency fails safe when the rate service is down", async () => {
   globalThis.fetch = (async () => { throw new Error("network down"); }) as any;
   try {
     _clearFxCache();
-    const out = await runToolAsync("convert_currency", { invoice_id: "U1" }, ctxOf([inv({ id: "U1", amount: 1200, currency: "USD" })]));
+    const out = await runToolAsync("convert_currency", { invoice_id: "U1" }, ctxOf([inv({ id: "U1", amount: 1200, currency: "USD" })], { equivalentCurrency: "INR" }));
     assert.match(out, /^FX_RATE_UNAVAILABLE/); assert.match(out, /Do not mention an equivalent in INR/);
   } finally { globalThis.fetch = real; }
 });
 test("convert_currency does not call the API for INR invoices", async () => {
   const real = globalThis.fetch; let called = false;
   globalThis.fetch = (async () => { called = true; return new Response("{}"); }) as any;
-  try { const out = await runToolAsync("convert_currency", { invoice_id: "A1" }, ctxOf([inv()])); assert.match(out, /already in INR/); assert.equal(called, false); }
+  try { const out = await runToolAsync("convert_currency", { invoice_id: "A1" }, ctxOf([inv()], { equivalentCurrency: "INR" })); assert.match(out, /already in INR/); assert.equal(called, false); }
   finally { globalThis.fetch = real; }
 });
 
@@ -105,49 +105,25 @@ test("workspaces are isolated: paid status, history and reset do not leak betwee
   assert.equal(db.invoiceExistsAny("X1"), true);
 });
 
-// ---- any-currency support: home currency, conversion in both directions, converted totals ----
-import { summariseOverdue, _clearFxCache as clearFx2 } from "../src/lib/external";
-const rateReply = (rates: Record<string, number>) => (async (url: any) => {
-  const u = new URL(String(url)); const to = u.searchParams.get("symbols")!; const base = u.searchParams.get("base")!;
-  const r = rates[`${base}>${to}`];
-  if (!r) return new Response(JSON.stringify({ message: "not found" }), { status: 404 });
-  return new Response(JSON.stringify({ base, date: "2026-12-11", rates: { [to]: r } }));
-}) as any;
-
-test("convert_currency converts into the profile's home currency, not just INR", async () => {
-  const real = globalThis.fetch; clearFx2();
-  globalThis.fetch = rateReply({ "INR>USD": 0.012 });
-  try {
-    const ctx = ctxOf([inv({ id: "R1", amount: 100000, currency: "INR" })], { homeCurrency: "USD" });
-    const out = JSON.parse(await runToolAsync("convert_currency", { invoice_id: "R1" }, ctx));
-    assert.equal(out.to, "USD"); assert.equal(out.home_equivalent, 1200); assert.equal(out.usd_equivalent, 1200);
-    const same = await runToolAsync("convert_currency", { invoice_id: "R1" }, ctxOf([inv({ id: "R1", currency: "USD" })], { homeCurrency: "USD" }));
-    assert.match(same, /already in USD/);
-  } finally { globalThis.fetch = real; clearFx2(); }
+// ---- currencies stay as the sheet states them; conversion is opt-in and never touches the dues ----
+import { overdueByCurrency } from "../src/lib/invoices";
+test("overdue is reported per currency exactly as the sheet states it, never converted or mixed", () => {
+  const t = overdueByCurrency([
+    inv({ id: "a", amount: 1000.5, currency: "USD" }), inv({ id: "b", amount: 500, currency: "USD" }), inv({ id: "c", amount: 10000, currency: "INR" }),
+    inv({ id: "d", amount: 777, currency: "USD", status: "paid" }), inv({ id: "e", amount: 999, currency: "EUR", daysOverdue: 0 }),
+  ] as any);
+  assert.deepEqual(t, { USD: 1500.5, INR: 10000 });
 });
-test("overdue totals stay per currency and are also converted into the home currency", async () => {
-  const real = globalThis.fetch; clearFx2();
-  globalThis.fetch = rateReply({ "USD>INR": 85, "EUR>INR": 90 });
-  try {
-    const s = await summariseOverdue([
-      inv({ id: "a", amount: 1000, currency: "USD" }), inv({ id: "b", amount: 500, currency: "EUR" }),
-      inv({ id: "c", amount: 10000, currency: "INR" }), inv({ id: "d", amount: 777, currency: "USD", status: "paid" }),
-      inv({ id: "e", amount: 999, currency: "USD", daysOverdue: 0 }),
-    ] as any, "INR");
-    assert.deepEqual(s.byCurrency, { USD: 1000, EUR: 500, INR: 10000 });
-    assert.equal(s.total, 85000 + 45000 + 10000); assert.deepEqual(s.missing, []);
-  } finally { globalThis.fetch = real; clearFx2(); }
-});
-test("a currency with no ECB rate is reported and left out of the total, never guessed", async () => {
-  const real = globalThis.fetch; clearFx2();
-  globalThis.fetch = rateReply({ "USD>INR": 85 });
-  try {
-    const s = await summariseOverdue([inv({ id: "a", amount: 100, currency: "USD" }), inv({ id: "b", amount: 5000, currency: "AED" })] as any, "INR");
-    assert.deepEqual(s.missing, ["AED"]); assert.equal(s.total, 8500); assert.equal(s.byCurrency.AED, 5000);
-  } finally { globalThis.fetch = real; clearFx2(); }
-});
-test("a sheet already in the home currency needs no rate lookup", async () => {
+test("conversion is off by default: the tool refuses and makes no network call", async () => {
   const real = globalThis.fetch; let called = false; globalThis.fetch = (async () => { called = true; return new Response("{}"); }) as any;
-  try { const s = await summariseOverdue([inv({ amount: 250, currency: "USD" })] as any, "USD"); assert.equal(s.total, 250); assert.equal(called, false); }
+  try { const out = await runToolAsync("convert_currency", { invoice_id: "U1" }, ctxOf([inv({ id: "U1", currency: "USD" })])); assert.match(out, /turned off/); assert.equal(called, false); }
   finally { globalThis.fetch = real; }
+});
+test("an opt-in equivalent can be any supported currency, and the invoice amount is untouched", async () => {
+  const real = globalThis.fetch; _clearFxCache();
+  globalThis.fetch = (async (u: any) => { assert.match(String(u), /base=INR&symbols=USD/); return new Response(JSON.stringify({ date: "2026-12-11", rates: { USD: 0.012 } })); }) as any;
+  try {
+    const out = JSON.parse(await runToolAsync("convert_currency", { invoice_id: "R1" }, ctxOf([inv({ id: "R1", amount: 100000, currency: "INR" })], { equivalentCurrency: "USD" })));
+    assert.equal(out.to, "USD"); assert.equal(out.home_equivalent, 1200); assert.match(out.note, /stays in its own currency/);
+  } finally { globalThis.fetch = real; _clearFxCache(); }
 });

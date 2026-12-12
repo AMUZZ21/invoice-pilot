@@ -1,6 +1,6 @@
 import Papa from "papaparse";
 import * as XLSX from "xlsx";
-export type Profile = { business: string; upiId: string; lateFeePercent: number; signature: string; homeCurrency?: string };
+export type Profile = { business: string; upiId: string; lateFeePercent: number; signature: string; equivalentCurrency?: string };
 export type History = Record<string, { last: string; count: number }>;
 export type Stage = "not_due" | "friendly" | "firm" | "final";
 export type Invoice = {
@@ -76,4 +76,11 @@ export function whyExcluded(inv: Invoice, ctx: Pick<Ctx, "history" | "today">): 
   if (h && h.count >= 3) return "Already reminded 3 times: needs a phone call, not another email";
   if (h && days(ctx.today, h.last) < 3) return `Reminded ${Math.max(0, days(ctx.today, h.last))} day(s) ago: waiting before the next one`;
   return null;
+}
+
+/** What is overdue, exactly as the sheet states it: one figure per currency. Currencies are never added together or converted. */
+export function overdueByCurrency(invoices: Invoice[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const i of invoices) if (i.status !== "paid" && i.daysOverdue > 0) out[i.currency] = Math.round(((out[i.currency] ?? 0) + i.amount) * 100) / 100;
+  return out;
 }

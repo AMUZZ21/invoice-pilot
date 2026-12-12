@@ -3,11 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import type { Draft, Profile } from "@/lib/invoices";
 
 type Step = { id: string; tool?: string; why?: string; detail?: string; status: string; summary?: string };
-type Result = { drafts: Draft[]; excluded: { id: string; client: string; amount: number; reason: string }[]; skipped: string[]; summary: string; overdueTotal: number; overdueByCurrency?: Record<string, number>; overdueHome?: { currency: string; total: number; missing: string[]; rates: { from: string; rate: number; date: string }[] }; undrafted: string[] };
+type Result = { drafts: Draft[]; excluded: { id: string; client: string; amount: number; reason: string }[]; skipped: string[]; summary: string; overdueByCurrency?: Record<string, number>; undrafted: string[] };
 const LANGS = ["English", "Hindi", "Telugu", "Tamil", "Spanish"];
-const NO_PROFILE: Profile = { business: "", upiId: "", lateFeePercent: 0, signature: "", homeCurrency: "INR" };
-// Currencies the ECB publishes rates for (used for the live conversion). Invoices may be in any currency code.
-const HOME_CURRENCIES = ["INR","USD","EUR","GBP","AUD","CAD","SGD","JPY","CHF","CNY","HKD","NZD","SEK","NOK","DKK","PLN","CZK","HUF","RON","BGN","TRY","BRL","MXN","ZAR","IDR","MYR","PHP","THB","KRW","ILS","ISK"];
+const NO_PROFILE: Profile = { business: "", upiId: "", lateFeePercent: 0, signature: "", equivalentCurrency: "" };
+// Currencies the ECB publishes rates for (only used for the optional approximate equivalent in emails). Invoices may be in any currency.
+const EQUIVALENT_CURRENCIES = ["INR","USD","EUR","GBP","AUD","CAD","SGD","JPY","CHF","CNY","HKD","NZD","SEK","NOK","DKK","PLN","CZK","HUF","RON","BGN","TRY","BRL","MXN","ZAR","IDR","MYR","PHP","THB","KRW","ILS","ISK"];
 const money = (c: string, v: number) => `${c} ${Number(v).toLocaleString(c === "INR" ? "en-IN" : "en-US", { maximumFractionDigits: 2 })}`;
 
 const ymd = (off = 0) => { const d = new Date(); d.setDate(d.getDate() + off); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -125,7 +125,7 @@ export default function Home() {
           <label>Business name<input value={profile.business} onChange={setP("business")} /></label>
           <label>UPI ID (adds a pay link)<input value={profile.upiId} onChange={setP("upiId")} placeholder="name@bank" /></label>
           <label>Late fee % per month (0 = none)<input type="number" min={0} max={10} value={profile.lateFeePercent} onChange={setP("lateFeePercent")} /></label>
-          <label>Home currency (totals and conversions)<select value={profile.homeCurrency ?? "INR"} onChange={(e) => setProfile({ ...profile, homeCurrency: e.target.value })}>{HOME_CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
+          <label>Also show an approximate equivalent in (optional)<select value={profile.equivalentCurrency ?? ""} onChange={(e) => setProfile({ ...profile, equivalentCurrency: e.target.value })}><option value="">None: keep each invoice in its own currency</option>{EQUIVALENT_CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
           <label>Email sign-off<input value={profile.signature} onChange={setP("signature")} placeholder="Priya, Accounts" /></label>
         </div>
       </details>
@@ -153,12 +153,7 @@ export default function Home() {
 
       {res && (<>
         <h2>Result</h2>
-        <div className="panel"><span className="big">{drafts.length}</span> draft{drafts.length === 1 ? "" : "s"} ready{elapsed !== null ? ` in ${elapsed}s` : ""} · overdue total <strong>{res.overdueHome ? money(res.overdueHome.currency, res.overdueHome.total) : "n/a"}</strong>
-          {res.overdueHome && Object.keys(res.overdueByCurrency ?? {}).length > 0 && (<p className="small" style={{ margin: "6px 0 0" }}>
-            {Object.entries(res.overdueByCurrency ?? {}).map(([c, v]) => money(c, v)).join(" + ")}
-            {res.overdueHome.rates.length > 0 ? ` converted to ${res.overdueHome.currency} at ECB reference rates (${Array.from(new Set(res.overdueHome.rates.map((r) => r.date))).join(", ")}), approximate.` : ""}
-            {res.overdueHome.missing.length > 0 ? ` Not in the total (no rate available): ${res.overdueHome.missing.join(", ")}.` : ""}
-          </p>)}
+        <div className="panel"><span className="big">{drafts.length}</span> draft{drafts.length === 1 ? "" : "s"} ready{elapsed !== null ? ` in ${elapsed}s` : ""} · overdue <strong>{Object.entries(res.overdueByCurrency ?? {}).map(([c, v]) => money(c, v)).join(" · ") || "none"}</strong>
           <p style={{ margin: "8px 0 0" }}>{res.summary}</p>
           {res.undrafted.length > 0 && <p className="failed small">Not drafted (agent could not finish): {res.undrafted.join(", ")}. Run it again to retry these.</p>}
           <div className="row"><button onClick={tracker}>Download tracker CSV</button></div></div>

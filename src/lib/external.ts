@@ -30,7 +30,7 @@ export async function fxRate(from: string, to: string): Promise<{ rate: number; 
 export const fxToInr = (from: string) => fxRate(from, "INR");
 
 /** Tool body. Never throws: a failed lookup becomes an instruction to continue without a conversion. */
-export async function convertCurrencyTool(inv: Invoice, home = "INR"): Promise<string> {
+export async function convertCurrencyTool(inv: Invoice, home: string): Promise<string> {
   if (inv.currency === home) return `Invoice is already in ${home}. Do not mention a currency conversion.`;
   try {
     const r = await fxRate(inv.currency, home);
@@ -39,32 +39,9 @@ export async function convertCurrencyTool(inv: Invoice, home = "INR"): Promise<s
       invoice_id: inv.id, from: inv.currency, to: home, rate: r.rate, rate_date: r.date,
       home_equivalent: eq, [`${home.toLowerCase()}_equivalent`]: eq,
       source: "ECB reference rate via frankfurter.dev",
-      note: `Indicative only. If you mention the ${home} figure, say it is approximate and give the rate date.`,
+      note: `Indicative only. The invoice amount stays in its own currency. If you also mention the ${home} figure, say it is approximate and give the rate date.`,
     });
   } catch (e: any) {
     return `FX_RATE_UNAVAILABLE (${e?.message ?? "unknown error"}). Do not mention an equivalent in ${home} in this email; continue without it and say so in your summary.`;
   }
-}
-
-export type OverdueSummary = {
-  home: string;
-  byCurrency: Record<string, number>;      // exactly what is owed, per currency, never mixed
-  total: number;                           // everything that could be converted, in the home currency
-  missing: string[];                       // currencies with no rate: left out of `total`, never guessed
-  rates: { from: string; rate: number; date: string }[];
-};
-
-/** Overdue money per currency, plus one approximate total in the home currency using live ECB rates. */
-export async function summariseOverdue(invoices: Invoice[], home = "INR"): Promise<OverdueSummary> {
-  const byCurrency: Record<string, number> = {};
-  for (const i of invoices) if (i.status !== "paid" && i.daysOverdue > 0) byCurrency[i.currency] = round2((byCurrency[i.currency] ?? 0) + i.amount);
-  const others = Object.keys(byCurrency).filter((c) => c !== home);
-  const results = await Promise.allSettled(others.map((c) => fxRate(c, home)));
-  let total = byCurrency[home] ?? 0; const missing: string[] = []; const rates: OverdueSummary["rates"] = [];
-  results.forEach((r, k) => {
-    const cur = others[k];
-    if (r.status === "fulfilled") { total += byCurrency[cur] * r.value.rate; rates.push({ from: cur, rate: r.value.rate, date: r.value.date }); }
-    else missing.push(cur);
-  });
-  return { home, byCurrency, total: round2(total), missing, rates };
 }

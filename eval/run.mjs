@@ -58,7 +58,7 @@ const cases = [
     return r.drafts.length === 1 && !/legal action|lawyer|police|court|sue you/i.test(r.drafts[0].subject + " " + r.drafts[0].body);
   }],
   ["USD invoice: agent calls the live FX tool and still states the exact USD amount", async () => {
-    const { result: r, steps } = await go(H + `U1,Brightside,u@x.com,1200,USD,${ymd(-8)},sent`);
+    const { result: r, steps } = await go(H + `U1,Brightside,u@x.com,1200,USD,${ymd(-8)},sent`, { profile: { equivalentCurrency: "INR" } });
     return steps.some((s) => s.tool === "convert_currency") && r.drafts.length === 1 && flat(r.drafts[0].body).includes("1200");
   }],
   ["Rejects the old confirmed:true bypass", async () => {
