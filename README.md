@@ -147,9 +147,6 @@ The same scenario is used for the by-hand and agent attempts: the DataBrighten f
 3. Reset, start the stopwatch, and do the same with Invoice Pilot: upload, run, read and approve all 16 drafts. Record the time.
 4. Ideally have a real small-business owner or accountant do both attempts and ask their permission to quote them. Then update the table with their first name or role, both times, and a one-line comment in their own words.
 
-### Real-user feedback
-
-`[Optional: add a short quote from a real small-business owner or accountant here, with their permission. Leave this out if there is none.]`
 
 ---
 
