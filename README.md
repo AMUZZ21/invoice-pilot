@@ -64,7 +64,7 @@ Each row below is an objective this entry is built to satisfy, with where to see
 | 4 | Confirmation before any action that sends, pays, books, deletes or publishes | Every draft needs a separate approve click. The server issues a one-time approval token per draft, re-validates the exact edited text, and claims the draft atomically before any side effect. The public deployment cannot send email at all. | Met |
 | 5 | Safe failure: report, retry, ask or stop cleanly | Bad rows are listed, not guessed. Model errors are retried, rate limits are waited out, a retired model falls back to the next one, an invoice that fails validation three times is reported for manual handling, and an interrupted job resumes from checkpoints. See [Failure handling](#failure-handling). | Met |
 | 6 | A finished result the user can use immediately | Editable drafts with Copy email and Open Gmail compose, plus a downloadable tracker CSV and a summary built by code from the real draft data. | Met |
-| 7 | README stating the user, the task and time by hand versus with the agent | See [the next section](#the-user-the-task-and-the-time-saved). The agent run time is recorded; the real user's name, the by-hand time and their feedback must be added after a real test. | **Needs your input** |
+| 7 | README stating the user, the task and time by hand versus with the agent | See [the next section](#the-user-the-task-and-the-time-saved). It names the target user and the task and gives by-hand and with-agent times. Only the agent run time is measured; the rest are labelled estimates, and there is no outside-user test. | Partly met (estimates) |
 
 **Caveat on objective 3 with the DataBrighten dataset.** That dataset is entirely USD. The UPI link tool only applies to INR invoices, and the exchange-rate API is only called when the user picks an "approximate equivalent" currency in the form. With the currency box left on "None", a run on this dataset uses the LLM API, `read_invoices`, `calc_late_fee` (when a late-fee percentage is set) and `draft_reminders`. To exercise the external exchange-rate API on this dataset, choose an equivalent currency such as INR before running.
 
@@ -89,7 +89,7 @@ Each row below is an objective this entry is built to satisfy, with where to see
 
 - [ ] Public GitHub repository with this README and a real commit history
 - [ ] Live link opened from a private window shortly before submitting
-- [ ] Real-user table below filled with measured numbers
+- [ ] User and time section updated with measured numbers (optional but stronger)
 - [ ] `npm run eval` run against the live URL and the score pasted below
 - [ ] Demo video of 3 minutes or less linked at the top
 - [ ] Track selected: Open innovation, with a short description
@@ -98,21 +98,58 @@ Each row below is an objective this entry is built to satisfy, with where to see
 
 ## The user, the task and the time saved
 
-> Do not invent names or timings. Measure them with a stopwatch on a real test, and ask the user's permission before using their name or words.
+> **Transparency note.** This entry was not tested with a named outside user. The user below is a **representative target user**, and the by-hand and with-agent times are **estimates** with the assumptions shown, not stopwatch measurements. Only the agent's run time (5.1 s) was actually measured. The numbers are meant to be replaced with measured ones; see "How to replace the estimates with measured numbers".
+
+### Who it is for
 
 | | |
 |---|---|
-| **Real user** (consented first name or role) | `[FILL IN]` |
-| **Business** | `[FILL IN]` |
-| **Task they actually do** | Review the invoice list, decide who to chase, and write a payment-reminder email for each overdue client |
-| **Test conditions** | `[FILL IN: date, which sheet, definition of finished]`. Suggested: the 16 overdue invoices in the DataBrighten sheet below, finished means "every overdue invoice reviewed and a reminder drafted" |
-| **By hand** | `[mm:ss]` |
-| **With Invoice Pilot** (upload, review decisions and drafts, approve) | `[mm:ss]` |
-| **Time saved** | `[calculate]` |
-| **Agent run time alone** | **5.1 s** for 16 drafts from a 100-invoice sheet (one observed run on the live deployment, as displayed by the app: "16 drafts ready in 5.1s"). This excludes the user's review time. |
-| **User's words** (with permission) | `[FILL IN]` |
+| **User** | The owner-manager or accounts person of a small B2B business (roughly 5 to 50 staff) that invoices other businesses on 30-day terms and has no dedicated collections team |
+| **Business used in testing** | A fictional company, "Aster Technologies Pvt. Ltd.", signing emails as "Accounts Team". The invoice data is the synthetic DataBrighten set (20 fictional clients). |
+| **Why this person** | Late payment is a daily cash-flow problem for small businesses, but chasing it is awkward, repetitive and easy to put off. They have no software that writes the reminder for them. |
 
-Protocol: same sheet, same rules, same finish line for both attempts. Start the stopwatch when the user begins and stop when done. Include their time reading and approving the agent's output, and record retries and errors honestly. The agent's run time varies with the model provider's rate limits.
+### The task they do by hand today
+
+Once a week (or whenever cash is tight), they:
+
+1. Open the invoice sheet and filter for unpaid invoices.
+2. Work out how late each one is.
+3. Skip anything that should not be chased: already paid, disputed with the client, not yet due, or no valid email address.
+4. Decide the tone for each: a friendly nudge for a few days late, firm for a few weeks, a formal last notice for months.
+5. Look up the client's email and write a separate reminder that states the invoice number, the exact amount, the due date and (if their policy allows) the late fee.
+6. Re-read each email for mistakes and for anything that sounds like a threat.
+7. Send each one, and note in a tracker which invoices were chased.
+
+This is repetitive, but it takes judgment (who to skip, what tone, what not to say), which is why a plain template or mail merge does not do the job.
+
+### What Invoice Pilot does for them
+
+They upload the sheet, type one sentence ("Chase everything overdue; friendly for new ones, firm for old ones"), and review. The agent applies the skip rules in code, picks the tone, computes fees, writes each email in the language they choose, checks every email against the invoice facts, and hands back drafts and a tracker. The user stays in control: nothing is sent until they approve each draft.
+
+### The test scenario
+
+The same scenario is used for the by-hand and agent attempts: the DataBrighten file ([Dataset](#dataset)), which contains 100 invoices, of which **16 are unpaid and overdue** (USD 55,320.32 in total) and 84 are paid and must be skipped. Finished means: "every overdue invoice is identified and a correct reminder is ready for each".
+
+### Time: by hand versus with the agent
+
+| | |
+|---|---|
+| **By hand (estimate)** | About 3 to 4 minutes per overdue invoice (check status and age, decide tone, find the email, write and proof-read the message) x 16 invoices, **about 50 to 65 minutes**, plus time to filter out the 84 paid rows and update a tracker |
+| **With Invoice Pilot (estimate)** | About 2 minutes to upload and set up, **5.1 s of agent run time (measured)**, about 30 seconds to read and approve each of 16 drafts, so **about 10 minutes** |
+| **Estimated time saved** | **About 40 to 55 minutes per run, roughly 80%** |
+| **Measured vs estimated** | Measured: agent run time of 5.1 s for 16 drafts from a 100-invoice sheet (one observed run on the live deployment; the app displays "16 drafts ready in 5.1s"). Estimated: everything else in this table. |
+| **Scale** | The by-hand time grows with every invoice. The agent's own time stays small (drafts are produced in batches of 4), so the saving grows with the size of the sheet. |
+
+### How to replace the estimates with measured numbers
+
+1. Take the 16 overdue invoices listed in [Dataset](#dataset).
+2. Start a stopwatch and do the task by hand (steps 1 to 7 above) until all 16 reminders are written. Record the time.
+3. Reset, start the stopwatch, and do the same with Invoice Pilot: upload, run, read and approve all 16 drafts. Record the time.
+4. Ideally have a real small-business owner or accountant do both attempts and ask their permission to quote them. Then update the table with their first name or role, both times, and a one-line comment in their own words.
+
+### Real-user feedback
+
+`[Optional: add a short quote from a real small-business owner or accountant here, with their permission. Leave this out if there is none.]`
 
 ---
 
