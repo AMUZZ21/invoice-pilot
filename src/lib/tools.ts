@@ -1,5 +1,5 @@
 import { Ctx, Draft, Invoice, Profile, whyExcluded } from "./invoices";
-import { basicErrors, amountMentioned } from "./validate";
+import { basicErrors, amountMentioned, languageErrors } from "./validate";
 import { convertCurrencyTool } from "./external";
 
 export const toolDefs = [
@@ -32,8 +32,8 @@ export function upiLink(inv: Invoice, p: Profile): string | null {
 
 // Every claim in an agent-written email is checked against code, not trusted: id, exact amount, no threats,
 // the payment link must be the one the tool made, and a late fee may only appear if the policy and number match.
-function check(inv: Invoice, subject: string, body: string, p: Profile): string[] {
-  const errs = basicErrors(inv, String(subject), String(body));
+function check(inv: Invoice, subject: string, body: string, p: Profile, language?: string): string[] {
+  const errs = [...basicErrors(inv, String(subject), String(body)), ...languageErrors(language, String(subject), String(body))];
   const text = `${subject} ${body}`;
   if (/upi:\/\//i.test(text)) {
     const expected = upiLink(inv, p);
@@ -79,7 +79,7 @@ export function runTool(name: string, args: any, ctx: Ctx): string {
         const inv = find(ctx, d.invoice_id);
         const why = whyExcluded(inv, ctx);
         if (why) return { invoice_id: inv.id, saved: false, errors: [`not allowed: ${why}`] };
-        const errors = check(inv, d.subject, d.body, ctx.profile);
+        const errors = check(inv, d.subject, d.body, ctx.profile, ctx.language);
         if (errors.length) return { invoice_id: inv.id, saved: false, errors };
         const draft: Draft = { invoice_id: inv.id, client: inv.client, email: inv.email, amount: inv.amount, currency: inv.currency, daysOverdue: inv.daysOverdue, stage: inv.stage, subject: d.subject, body: d.body };
         ctx.drafts = ctx.drafts.filter((x) => x.invoice_id !== inv.id).concat(draft);

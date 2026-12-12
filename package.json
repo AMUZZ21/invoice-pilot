@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start -H 0.0.0.0",
     "eval": "node eval/run.mjs",
-    "test": "tsx --test eval/unit.test.ts eval/extra.test.ts"
+    "test": "tsx --test eval/unit.test.ts eval/extra.test.ts eval/language.test.ts"
   },
   "dependencies": {
     "next": "14.2.15",

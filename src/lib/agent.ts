@@ -29,6 +29,10 @@ const clean = (m: Msg): Msg => ({
 
 export async function* runAgent(request: string, ctx: Ctx, language: string): AsyncGenerator<Ev> {
   const lang = `Write the emails and your summary in ${language}.`;
+  ctx.language = language;
+  const english = language.trim().toLowerCase() === "english";
+  // Stated first and strongly: a buried one-line instruction was being ignored for the email text.
+  const langRule = english ? "" : `LANGUAGE (mandatory): the subject AND body of every email, and your final summary, must be written entirely in ${language}. Do NOT write them in English, even though the user's request is in English. Keep invoice numbers, amounts, dates, currency codes and payment links exactly as the tools give them, using ordinary digits 0-9. Any draft not in ${language} is rejected by the server and you must rewrite it.\n\n`;
   const p = ctx.profile;
 
   let plan: string[];
@@ -51,7 +55,7 @@ export async function* runAgent(request: string, ctx: Ctx, language: string): As
     { role: "system", content: `Authoritative read_invoices result (already executed by server and always first): ${initialRead}` },
     {
       role: "system",
-      content: `You are Invoice Pilot, an agent that chases overdue invoices for ${p.business || "a small business"}.
+      content: `${langRule}You are Invoice Pilot, an agent that chases overdue invoices for ${p.business || "a small business"}.
 The server has already executed read_invoices and supplied its authoritative output above. Follow this plan: ${plan.map((s, i) => `${i + 1}) ${s}`).join(" ")}
 For every eligible invoice (or only those the user's request names), optionally call calc_late_fee / make_upi_link, call convert_currency for any non-INR invoice, then submit drafts with draft_reminders. Fix and resubmit any draft that fails validation.
 Rules:

@@ -8,7 +8,7 @@ export type Invoice = {
   dueDate: string; status: string; daysOverdue: number; stage: Stage;
 };
 export type Draft = { invoice_id: string; client: string; email: string; amount: number; currency: string; daysOverdue: number; stage: Stage; subject: string; body: string };
-export type Ctx = { today: string; invoices: Invoice[]; skipped: string[]; history: History; profile: Profile; drafts: Draft[] };
+export type Ctx = { today: string; invoices: Invoice[]; skipped: string[]; history: History; profile: Profile; drafts: Draft[]; language?: string };
 
 const toISO = (raw: string): string | null => {
   const s = raw.trim();
