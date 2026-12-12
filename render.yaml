@@ -1,0 +1,28 @@
+# Zero-cost deployment: Render FREE web service (Docker).
+# Free services have an ephemeral filesystem, so the SQLite file lives in /tmp and resets on restart/redeploy.
+# That is fine for the demo: every visitor gets an isolated workspace and sample data is re-created on demand.
+services:
+  - type: web
+    name: invoicepilot
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_PATH
+        value: /tmp/invoicepilot.sqlite
+      - key: SEND_LIVE
+        value: "false"
+      - key: DEMO_MODE
+        value: "true"
+      - key: RATE_LIMIT_RUNS
+        value: "30"
+      - key: LLM_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: LLM_MODEL
+        value: openai/gpt-oss-120b
+      - key: LLM_FALLBACK_MODEL
+        value: openai/gpt-oss-20b
+      - key: INBOUND_WEBHOOK_SECRET
+        generateValue: true
+      - key: LLM_API_KEY
+        sync: false
