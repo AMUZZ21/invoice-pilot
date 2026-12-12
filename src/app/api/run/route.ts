@@ -27,7 +27,7 @@ export async function POST(req: Request) {
   const p = b.profile ?? ({} as Profile);
   const ctx: Ctx = {
     today, ...parsed, drafts: [], history: loadHistory(ws),
-    profile: { business: String(p.business ?? "").slice(0, 80), upiId: String(p.upiId ?? "").slice(0, 80), lateFeePercent: Math.max(0, Math.min(Number(p.lateFeePercent) || 0, 10)), signature: String(p.signature ?? "").slice(0, 120) },
+    profile: { business: String(p.business ?? "").slice(0, 80), upiId: String(p.upiId ?? "").slice(0, 80), lateFeePercent: Math.max(0, Math.min(Number(p.lateFeePercent) || 0, 10)), signature: String(p.signature ?? "").slice(0, 120), homeCurrency: /^[A-Za-z]{3}$/.test(String(p.homeCurrency ?? "")) ? String(p.homeCurrency).toUpperCase() : "INR" },
   };
 
   const enc = new TextEncoder();

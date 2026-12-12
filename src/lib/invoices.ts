@@ -1,6 +1,6 @@
 import Papa from "papaparse";
 import * as XLSX from "xlsx";
-export type Profile = { business: string; upiId: string; lateFeePercent: number; signature: string };
+export type Profile = { business: string; upiId: string; lateFeePercent: number; signature: string; homeCurrency?: string };
 export type History = Record<string, { last: string; count: number }>;
 export type Stage = "not_due" | "friendly" | "firm" | "final";
 export type Invoice = {

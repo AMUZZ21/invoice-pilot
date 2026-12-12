@@ -6,7 +6,7 @@ export const toolDefs = [
   { type: "function", function: { name: "read_invoices", description: "Read the user's invoice spreadsheet. Returns which invoices may be chased (with days overdue and tone stage) and which are excluded with the reason.", parameters: { type: "object", properties: {} } } },
   { type: "function", function: { name: "calc_late_fee", description: "Calculate the late fee for an invoice under the user's policy.", parameters: { type: "object", properties: { invoice_id: { type: "string" } }, required: ["invoice_id"] } } },
   { type: "function", function: { name: "make_upi_link", description: "Create a UPI payment link for an INR invoice so the client can pay in one tap.", parameters: { type: "object", properties: { invoice_id: { type: "string" } }, required: ["invoice_id"] } } },
-  { type: "function", function: { name: "convert_currency", description: "For a non-INR invoice, fetch the live ECB reference rate (Frankfurter API) and return the approximate INR equivalent. Returns an error message if the rate service is down; then do not mention a conversion.", parameters: { type: "object", properties: { invoice_id: { type: "string" } }, required: ["invoice_id"] } } },
+  { type: "function", function: { name: "convert_currency", description: "For an invoice that is not in the business's home currency, fetch the live ECB reference rate (Frankfurter API) and return the approximate equivalent in the home currency. Returns an error message if the rate service is down or has no rate for that currency; then do not mention a conversion.", parameters: { type: "object", properties: { invoice_id: { type: "string" } }, required: ["invoice_id"] } } },
   { type: "function", function: { name: "draft_reminders", description: "Save reminder email drafts. Drafts are checked: they must mention the invoice number and exact amount, and contain no threats. Failed drafts are returned with reasons so you can fix and resubmit. This does NOT send anything.", parameters: { type: "object", properties: { drafts: { type: "array", items: { type: "object", properties: { invoice_id: { type: "string" }, subject: { type: "string" }, body: { type: "string" } }, required: ["invoice_id", "subject", "body"] } } }, required: ["drafts"] } } },
 ];
 
@@ -14,7 +14,7 @@ export const TOOL_WHY: Record<string, string> = {
   read_invoices: "to see what is overdue and what must not be chased",
   calc_late_fee: "to compute the fee in code, not by guessing",
   make_upi_link: "so the client can pay in one tap",
-  convert_currency: "live ECB rate (Frankfurter API) so a foreign-currency client sees the INR equivalent",
+  convert_currency: "live ECB rate (Frankfurter API) so a foreign-currency client sees the equivalent in your home currency",
   draft_reminders: "to write and validate the emails (nothing is sent)",
 };
 
@@ -93,6 +93,6 @@ export function runTool(name: string, args: any, ctx: Ctx): string {
 
 /** Async entry point used by the agent loop: the FX tool calls a real external API. */
 export async function runToolAsync(name: string, args: any, ctx: Ctx): Promise<string> {
-  if (name === "convert_currency") return convertCurrencyTool(find(ctx, args.invoice_id));
+  if (name === "convert_currency") return convertCurrencyTool(find(ctx, args.invoice_id), ctx.profile.homeCurrency || "INR");
   return runTool(name, args, ctx);
 }
