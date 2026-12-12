@@ -1,6 +1,7 @@
 import { chat, retry, Msg } from "./llm";
 import { toolDefs, runTool, runToolAsync, TOOL_WHY } from "./tools";
 import { Ctx, Draft, whyExcluded } from "./invoices";
+import { buildSummary, unknownIds } from "./summary";
 
 export type Ev = { type: "plan" | "step" | "result" | "error"; data: any };
 const MAX_ITER = 10;
@@ -28,11 +29,11 @@ const clean = (m: Msg): Msg => ({
 });
 
 export async function* runAgent(request: string, ctx: Ctx, language: string): AsyncGenerator<Ev> {
-  const lang = `Write the emails and your summary in ${language}.`;
+  const lang = `Write the emails in ${language}.`;
   ctx.language = language;
   const english = language.trim().toLowerCase() === "english";
   // Stated first and strongly: a buried one-line instruction was being ignored for the email text.
-  const langRule = english ? "" : `LANGUAGE (mandatory): the subject AND body of every email, and your final summary, must be written entirely in ${language}. Do NOT write them in English, even though the user's request is in English. Keep invoice numbers, amounts, dates, currency codes and payment links exactly as the tools give them, using ordinary digits 0-9. Any draft not in ${language} is rejected by the server and you must rewrite it.\n\n`;
+  const langRule = english ? "" : `LANGUAGE (mandatory): the subject AND body of every email, must be written entirely in ${language}. Do NOT write them in English, even though the user's request is in English. Keep invoice numbers, amounts, dates, currency codes and payment links exactly as the tools give them, using ordinary digits 0-9. Any draft not in ${language} is rejected by the server and you must rewrite it.\n\n`;
   const p = ctx.profile;
 
   let plan: string[];
@@ -65,32 +66,47 @@ Rules:
 - Always state the invoice's own amount exactly as listed (e.g. 1200 for a 1200 USD invoice).
 - Sign off with: ${p.signature || p.business || "Accounts team"}.
 - You cannot send anything; the user approves each draft afterwards.
-When finished, reply with a short plain-text summary: how many drafted, which were skipped and why, and anything the user must do by hand (e.g. disputed invoices, bad rows). ${lang}`,
+Emails go ONLY into draft_reminders, never into a chat reply. When every draft is saved, reply with just: done. ${lang}`,
     },
     { role: "user", content: `Request: ${request}` },
   ];
 
-  let summary = "";
+  let problem = ""; // set only when the run ends abnormally
   let finished = false;
+  let nudges = 0;
+  const rejected = new Set<string>();
+  const pendingIds = () => ctx.invoices.filter((i) => !whyExcluded(i, ctx) && !ctx.drafts.some((d: Draft) => d.invoice_id === i.id)).map((i) => i.id);
   for (let i = 0; i < MAX_ITER; i++) {
     let reply: Msg;
     try { reply = await retry(() => chat(messages, { tools: toolDefs.filter((t: any) => t.function.name !== "read_invoices") })); }
     catch (e: any) {
-      const pending = ctx.invoices.filter((i) => !whyExcluded(i, ctx) && !ctx.drafts.some((d: Draft) => d.invoice_id === i.id)).length;
-      summary = pending === 0 && ctx.drafts.length
-        ? `All ${ctx.drafts.length} reminder draft(s) are ready. The AI's closing note was skipped because the model was unavailable (${e.message}). Nothing was sent.`
+      const pending = pendingIds().length;
+      problem = pending === 0 && ctx.drafts.length
+        ? "" // every draft is already saved, so nothing is lost
         : `Stopped early because the model failed after retries (${e.message}). ${pending} invoice(s) still need a draft; run again in a minute. Drafts so far are kept and nothing was sent.`;
       finished = true; break;
     }
     messages.push(clean(reply));
-    if (!reply.tool_calls?.length) { summary = reply.content ?? ""; finished = true; break; }
+    if (!reply.tool_calls?.length) {
+      // The model may give up after a rejected draft, or write the emails as chat text. Send it back to the tool.
+      const pending = pendingIds();
+      const owed = ctx.drafts.length ? pending.filter((id) => rejected.has(id)) : pending;
+      if (owed.length && nudges < 2) {
+        nudges++;
+        messages.push({ role: "user", content: `No draft is saved for: ${owed.join(", ")} (skip any the original request did not ask for). Call draft_reminders now, with each subject and body written in ${language}. Do not write emails in your reply.` });
+        continue;
+      }
+      finished = true; break;
+    }
     for (const call of reply.tool_calls) {
       let out: string; let args: any = {};
       try {
         args = JSON.parse(call.function.arguments || "{}");
         yield { type: "step", data: { id: call.id, tool: call.function.name, why: TOOL_WHY[call.function.name], detail: args.invoice_id ?? (args.drafts ? `${args.drafts.length} draft(s)` : ""), status: "running" } };
         out = await runToolAsync(call.function.name, args, ctx);
-        const bad = call.function.name === "draft_reminders" ? (JSON.parse(out) as any[]).filter((r) => !r.saved).length : 0;
+        const failed = call.function.name === "draft_reminders" ? (JSON.parse(out) as any[]).filter((r) => !r.saved) : [];
+        failed.forEach((r) => rejected.add(r.invoice_id));
+        const bad = failed.length;
         const fxDown = out.startsWith("FX_RATE_UNAVAILABLE");
         yield { type: "step", data: { id: call.id, status: bad || fxDown ? "retry" : "ok", summary: bad ? `${bad} draft(s) failed validation, agent is fixing them` : fxDown ? "Rate service unavailable; continuing without an INR conversion" : "" } };
       } catch (e: any) {
@@ -100,12 +116,13 @@ When finished, reply with a short plain-text summary: how many drafted, which we
       messages.push({ role: "tool", tool_call_id: call.id, content: out });
     }
   }
-  if (!finished) summary = "The agent reached its step limit before finishing. Drafts completed so far are kept and anything missing is listed below; run it again to retry. Nothing was sent.";
-  else if (!summary.trim()) summary = "The agent finished without writing a summary. Check the drafts and the skipped list below.";
+  if (!finished) problem = "The agent reached its step limit before finishing. Drafts completed so far are kept and anything missing is listed below; run it again to retry. Nothing was sent.";
 
   const excluded = ctx.invoices.flatMap((i) => { const r = whyExcluded(i, ctx); return r ? [{ id: i.id, client: i.client, amount: i.amount, reason: r }] : []; });
   // INR only: adding a USD invoice's amount to rupees would give a meaningless total.
   const open = ctx.invoices.filter((i) => i.status !== "paid" && i.daysOverdue > 0 && i.currency === "INR").reduce((s, i) => s + i.amount, 0);
-  const undrafted = ctx.invoices.filter((i) => !whyExcluded(i, ctx) && !ctx.drafts.some((d: Draft) => d.invoice_id === i.id)).map((i) => i.id);
+  const undrafted = pendingIds();
+  const counts = buildSummary(language, { drafted: ctx.drafts.length, undrafted, excluded: excluded.length, badRows: ctx.skipped.length, unknown: unknownIds(request, ctx.invoices.map((i) => i.id)) });
+  const summary = [problem, counts].filter(Boolean).join("\n");
   yield { type: "result", data: { drafts: ctx.drafts, excluded, skipped: ctx.skipped, summary, overdueTotal: open, undrafted } };
 }

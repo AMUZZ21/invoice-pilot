@@ -40,10 +40,16 @@ export function languageErrors(language: string | undefined, subject: string, bo
   const text = `${subject} ${body}`;
   const script = SCRIPTS[lang];
   if (script) {
-    const letters = text.match(/\p{L}/gu)?.length ?? 0;
-    const native = text.match(script)?.length ?? 0;
+    // Subject and body are checked separately, so a native body cannot carry an English subject.
     // Names, invoice IDs and "UPI" stay in Latin letters, so require a healthy share rather than 100%.
-    if (letters && native / letters < 0.35) return [`write the subject and body in ${language} (using its own script), not in English`];
+    // Vowel signs (\p{M}) count as letters because the script ranges include them.
+    const wrong = ([["subject", subject], ["body", body]] as const).filter(([, value]) => {
+      const clean = String(value).replace(/upi:\/\/\S+|\b[A-Z]+-?\d+\b|\b(INR|USD|EUR|GBP|UPI)\b/g, "");
+      const letters = clean.match(/[\p{L}\p{M}]/gu)?.length ?? 0;
+      const native = clean.match(script)?.length ?? 0;
+      return letters > 0 && native / letters < 0.35;
+    }).map(([part]) => part);
+    if (wrong.length) return [`write the ${wrong.join(" and ")} in ${language} (using its own script), not in English`];
   } else if (lang === "spanish") {
     const es = text.match(ES_WORDS)?.length ?? 0;
     const en = text.match(EN_WORDS)?.length ?? 0;

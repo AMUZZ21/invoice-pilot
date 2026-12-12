@@ -19,3 +19,6 @@ test("Spanish: English rejected, Spanish accepted", () => {
   assert.equal(languageErrors("Spanish", "Reminder INV-9", "Dear client, please pay the overdue invoice INV-9 of 300.").length, 1);
   assert.deepEqual(languageErrors("Spanish", "Recordatorio de la factura INV-9", "Estimado cliente, la factura INV-9 por 300 está vencida. Por favor, indique la fecha de pago. Gracias."), []);
 });
+test("An English subject is rejected even when the body is native", () => {
+  assert.equal(languageErrors("Hindi", "Friendly reminder: Invoice INV-101 is pending", "प्रिय शर्मा ट्रेडर्स, INV-101 की राशि 45000 बकाया है। कृपया भुगतान करें।").length, 1);
+});

@@ -150,7 +150,7 @@ export default function Home() {
       {res && (<>
         <h2>Result</h2>
         <div className="panel"><span className="big">{drafts.length}</span> draft{drafts.length === 1 ? "" : "s"} ready{elapsed !== null ? ` in ${elapsed}s` : ""} · overdue total (INR) <strong>{res.overdueTotal.toLocaleString("en-IN")}</strong>
-          <p style={{ margin: "8px 0 0" }}>{res.summary}</p>
+          <p style={{ margin: "8px 0 0", whiteSpace: "pre-line" }}>{res.summary}</p>
           {res.undrafted.length > 0 && <p className="failed small">Not drafted (agent could not finish): {res.undrafted.join(", ")}. Run it again to retry these.</p>}
           <div className="row"><button onClick={tracker}>Download tracker CSV</button></div></div>
 
