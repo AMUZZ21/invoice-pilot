@@ -63,15 +63,26 @@ export async function chat(messages: Msg[], opts: { tools?: unknown[]; json?: bo
   throw new Error(lastErr || "No model available");
 }
 
-export async function retry<T>(fn: () => Promise<T>, times = 2): Promise<T> {
+/** Injectable so tests can run instantly. */
+export const sleeper = { sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) };
+
+/**
+ * Retry with rate-limit awareness. A 429 waits for the provider's own "try again in Ns" (plus jitter) instead of a
+ * fixed short backoff, up to `maxWaitMs` per wait. Other errors use exponential backoff. `onWait` lets the caller
+ * show "waiting 14s for the rate limit" in the progress list instead of looking frozen.
+ */
+export async function retry<T>(fn: () => Promise<T>, opts: { times?: number; maxWaitMs?: number; onWait?: (ms: number, why: string) => void } | number = {}): Promise<T> {
+  const o = typeof opts === "number" ? { times: opts } : opts;
+  const times = o.times ?? 5; const maxWait = o.maxWaitMs ?? 65_000;
   let last: unknown;
   for (let i = 0; i <= times; i++) {
     try { return await fn(); } catch (e) {
       last = e;
       if (i === times) break;
-      // Honour the provider's "try again in Ns" (capped so a request never hangs), else a short backoff.
-      const ms = e instanceof RateLimited ? Math.min(e.retryAfterMs + 300, 20_000) : 700 * (i + 1);
-      await new Promise((r) => setTimeout(r, ms));
+      const limited = e instanceof RateLimited;
+      const ms = limited ? Math.min(e.retryAfterMs + 400 + Math.floor(Math.random() * 600), maxWait) : Math.min(700 * 2 ** i, 8_000);
+      o.onWait?.(ms, limited ? "rate limit" : "temporary error");
+      await sleeper.sleep(ms);
     }
   }
   throw last;
