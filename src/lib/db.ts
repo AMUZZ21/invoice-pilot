@@ -35,6 +35,19 @@ CREATE TABLE IF NOT EXISTS invoice_records (
  invoice_id TEXT PRIMARY KEY, client TEXT NOT NULL, email TEXT NOT NULL, amount REAL NOT NULL,
  currency TEXT NOT NULL, status TEXT NOT NULL, due_date TEXT NOT NULL, updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS jobs (
+ id TEXT PRIMARY KEY, ws TEXT NOT NULL, status TEXT NOT NULL, request TEXT NOT NULL, language TEXT NOT NULL,
+ today TEXT NOT NULL, profile TEXT NOT NULL, sheet_hash TEXT NOT NULL, total INTEGER NOT NULL DEFAULT 0,
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS job_drafts (
+ job_id TEXT NOT NULL, invoice_id TEXT NOT NULL, draft TEXT NOT NULL, created_at TEXT NOT NULL,
+ PRIMARY KEY (job_id, invoice_id)
+);
+CREATE TABLE IF NOT EXISTS job_failures (
+ job_id TEXT NOT NULL, invoice_id TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '',
+ PRIMARY KEY (job_id, invoice_id)
+);
 CREATE TABLE IF NOT EXISTS inbound_replies (
  id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_id TEXT NOT NULL, sender TEXT NOT NULL,
  subject TEXT NOT NULL, body TEXT NOT NULL, received_at TEXT NOT NULL
@@ -68,16 +81,62 @@ export function saveRun(ws: string, invoices: any[], draftsIn: any[], skipped: s
  const now = new Date().toISOString();
  const saveInvoice = db.prepare(`INSERT INTO invoice_records(invoice_id,client,email,amount,currency,status,due_date,updated_at) VALUES(?,?,?,?,?,?,?,?)
   ON CONFLICT(invoice_id) DO UPDATE SET client=excluded.client,email=excluded.email,amount=excluded.amount,currency=excluded.currency,status=CASE WHEN invoice_records.status IN ('paid','disputed') THEN invoice_records.status ELSE excluded.status END,due_date=excluded.due_date,updated_at=excluded.updated_at`);
+ const supersede = db.prepare("DELETE FROM drafts WHERE invoice_id=? AND status='pending'");
  const saveDraft = db.prepare(`INSERT INTO drafts(id,invoice_id,client,email,amount,currency,days_overdue,stage,subject,body,approval_hash,status,created_at,updated_at)
   VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending',?,?)`);
  const tx = db.transaction(() => {
   for (const i of invoices) saveInvoice.run(key(ws,i.id),i.client,i.email,i.amount,i.currency,i.status,i.dueDate,now);
   const ids: Record<string,{id:string; token:string}> = {};
-  for (const d of draftsIn) { const id = randomUUID(); const token = randomBytes(32).toString("hex"); const hash = createHash("sha256").update(token).digest("hex"); saveDraft.run(id,key(ws,d.invoice_id),d.client,d.email,d.amount,d.currency,d.daysOverdue,d.stage,d.subject,d.body,hash,now,now); ids[d.invoice_id]={id,token}; }
+  for (const d of draftsIn) { supersede.run(key(ws,d.invoice_id)); const id = randomUUID(); const token = randomBytes(32).toString("hex"); const hash = createHash("sha256").update(token).digest("hex"); saveDraft.run(id,key(ws,d.invoice_id),d.client,d.email,d.amount,d.currency,d.daysOverdue,d.stage,d.subject,d.body,hash,now,now); ids[d.invoice_id]={id,token}; }
   db.prepare("INSERT INTO audit_events(at,event,detail) VALUES(?,?,?)").run(now,"run_completed",JSON.stringify({invoiceCount:invoices.length,draftCount:draftsIn.length,skippedRows:skipped.length}));
   return ids;
  });
  return tx();
+}
+// ---- Resumable jobs: a run that stops (rate limit, time budget, crash) can continue without redoing finished drafts. ----
+const LOCK_MS = 120_000; // a "running" job older than this is treated as abandoned (e.g. the server restarted mid-run)
+export type Job = { id: string; ws: string; status: string; request: string; language: string; today: string; profile: any; sheet_hash: string; total: number };
+export function createJob(ws: string, j: { request: string; language: string; today: string; profile: unknown; sheetHash: string; total: number }): string {
+ const id = randomUUID(); const now = new Date().toISOString();
+ db.prepare("INSERT INTO jobs(id,ws,status,request,language,today,profile,sheet_hash,total,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+  .run(id,ws,"running",j.request,j.language,j.today,JSON.stringify(j.profile),j.sheetHash,j.total,now,now);
+ // Housekeeping: finished/abandoned jobs older than 7 days.
+ const cutoff = new Date(Date.now()-7*86400000).toISOString();
+ const old = db.prepare("SELECT id FROM jobs WHERE updated_at < ?").all(cutoff) as {id:string}[];
+ for (const o of old) { db.prepare("DELETE FROM job_drafts WHERE job_id=?").run(o.id); db.prepare("DELETE FROM job_failures WHERE job_id=?").run(o.id); db.prepare("DELETE FROM jobs WHERE id=?").run(o.id); }
+ return id;
+}
+export function getJob(ws: string, id: string): Job | undefined {
+ const r = db.prepare("SELECT * FROM jobs WHERE id=? AND ws=?").get(id,ws) as any;
+ return r ? { ...r, profile: JSON.parse(r.profile) } : undefined;
+}
+/** Atomically marks the job running. False if another request is already running it (and not abandoned). */
+export function lockJob(id: string): boolean {
+ const now = Date.now();
+ const tx = db.transaction(() => {
+  const r = db.prepare("SELECT status,updated_at FROM jobs WHERE id=?").get(id) as {status:string;updated_at:string} | undefined;
+  if (!r) return false;
+  if (r.status === "running" && now - Date.parse(r.updated_at) < LOCK_MS) return false;
+  db.prepare("UPDATE jobs SET status='running',updated_at=? WHERE id=?").run(new Date(now).toISOString(),id);
+  return true;
+ });
+ return tx();
+}
+export function touchJob(id: string) { db.prepare("UPDATE jobs SET updated_at=? WHERE id=?").run(new Date().toISOString(),id); }
+export function finishJob(id: string, status: "complete"|"partial"|"failed") { db.prepare("UPDATE jobs SET status=?,updated_at=? WHERE id=?").run(status,new Date().toISOString(),id); }
+export function checkpointDraft(jobId: string, d: {invoice_id:string}) {
+ db.prepare("INSERT INTO job_drafts(job_id,invoice_id,draft,created_at) VALUES(?,?,?,?) ON CONFLICT(job_id,invoice_id) DO UPDATE SET draft=excluded.draft").run(jobId,d.invoice_id,JSON.stringify(d),new Date().toISOString());
+ touchJob(jobId);
+}
+export function loadJobDrafts(jobId: string): any[] {
+ return (db.prepare("SELECT draft FROM job_drafts WHERE job_id=? ORDER BY rowid").all(jobId) as {draft:string}[]).map(r => JSON.parse(r.draft));
+}
+export function recordJobFailure(jobId: string, invoiceId: string, error: string, attempts: number) {
+ db.prepare("INSERT INTO job_failures(job_id,invoice_id,attempts,last_error) VALUES(?,?,?,?) ON CONFLICT(job_id,invoice_id) DO UPDATE SET attempts=excluded.attempts,last_error=excluded.last_error").run(jobId,invoiceId,attempts,error.slice(0,300));
+}
+export function loadJobAttempts(jobId: string): Record<string, number> {
+ const rows = db.prepare("SELECT invoice_id,attempts FROM job_failures WHERE job_id=?").all(jobId) as {invoice_id:string;attempts:number}[];
+ return Object.fromEntries(rows.map(r => [r.invoice_id, r.attempts]));
 }
 function getDraftRaw(id: string) { return db.prepare("SELECT * FROM drafts WHERE id=?").get(id) as StoredDraft | undefined; }
 /** Draft with the plain invoice id (workspace prefix removed). */
@@ -160,6 +219,8 @@ export function resetDemoData(ws: string) {
   db.prepare("DELETE FROM invoice_send_locks WHERE invoice_id LIKE ?").run(p);
   db.prepare("DELETE FROM reminder_history WHERE invoice_id LIKE ?").run(p);
   db.prepare("DELETE FROM drafts WHERE invoice_id LIKE ?").run(p);
+  for (const j of db.prepare("SELECT id FROM jobs WHERE ws=?").all(ws) as {id:string}[]) { db.prepare("DELETE FROM job_drafts WHERE job_id=?").run(j.id); db.prepare("DELETE FROM job_failures WHERE job_id=?").run(j.id); }
+  db.prepare("DELETE FROM jobs WHERE ws=?").run(ws);
   db.prepare("DELETE FROM invoice_records WHERE invoice_id LIKE ?").run(p);
   audit("demo_workspace_reset", undefined, { resetAt: new Date().toISOString() });
  });
