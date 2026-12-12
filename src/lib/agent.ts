@@ -29,7 +29,8 @@ const clean = (m: Msg): Msg => ({
 });
 
 export async function* runAgent(request: string, ctx: Ctx, language: string): AsyncGenerator<Ev> {
-  const lang = `Write the emails in ${language}.`;
+  // The chosen language applies to the emails only; the plan, progress and summary are always English.
+  const lang = `Write the emails in ${language}. Everything else must be in English.`;
   ctx.language = language;
   const english = language.trim().toLowerCase() === "english";
   // Stated first and strongly: a buried one-line instruction was being ignored for the email text.
@@ -39,7 +40,7 @@ export async function* runAgent(request: string, ctx: Ctx, language: string): As
   let plan: string[];
   try {
     const r = await retry(() => chat([
-      { role: "system", content: `You plan an invoice-chasing job. Return JSON {"steps": [3-5 short strings]}. ${lang}` },
+      { role: "system", content: `You plan an invoice-chasing job. Return JSON {"steps": [3-5 short strings]}. Write the steps in English.` },
       { role: "user", content: `Request: ${request}` },
     ], { json: true }));
     plan = parsePlan(r.content);
@@ -122,7 +123,7 @@ Emails go ONLY into draft_reminders, never into a chat reply. When every draft i
   // INR only: adding a USD invoice's amount to rupees would give a meaningless total.
   const open = ctx.invoices.filter((i) => i.status !== "paid" && i.daysOverdue > 0 && i.currency === "INR").reduce((s, i) => s + i.amount, 0);
   const undrafted = pendingIds();
-  const counts = buildSummary(language, { drafted: ctx.drafts.length, undrafted, excluded: excluded.length, badRows: ctx.skipped.length, unknown: unknownIds(request, ctx.invoices.map((i) => i.id)) });
+  const counts = buildSummary({ drafted: ctx.drafts.length, undrafted, excluded: excluded.length, badRows: ctx.skipped.length, unknown: unknownIds(request, ctx.invoices.map((i) => i.id)) });
   const summary = [problem, counts].filter(Boolean).join("\n");
   yield { type: "result", data: { drafts: ctx.drafts, excluded, skipped: ctx.skipped, summary, overdueTotal: open, undrafted } };
 }
