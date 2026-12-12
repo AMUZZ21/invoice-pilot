@@ -7,7 +7,7 @@
 |---|---|
 | **Live app** | https://invoicepilot-n0lc.onrender.com (the free host sleeps when idle; allow about a minute for the first load) |
 | **Demo video (3 min max)** | `[PASTE LINK]` |
-| **Repository** | `[https://github.com/AMUZZ21/invoice-pilot]` |
+| **Repository** | https://github.com/AMUZZ21/invoice-pilot |
 | **Test dataset** | [`datasets/invoice_pilot_databrighten_100_ready.csv`](datasets/invoice_pilot_databrighten_100_ready.csv) (100 invoices, see [Dataset](#dataset)) |
 
 ---
