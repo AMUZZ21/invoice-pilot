@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Draft, Profile } from "@/lib/invoices";
 
 type Step = { id: string; tool?: string; why?: string; detail?: string; status: string; summary?: string };
-type Result = { drafts: Draft[]; excluded: { id: string; client: string; amount: number; reason: string }[]; skipped: string[]; summary: string; overdueByCurrency?: Record<string, number>; undrafted: string[] };
+type Result = { drafts: Draft[]; excluded: { id: string; client: string; amount: number; reason: string }[]; skipped: string[]; summary: string; overdueByCurrency?: Record<string, number>; undrafted: string[]; status?: "complete" | "partial"; total?: number; drafted?: number; remaining?: number; failed?: { id: string; error: string }[]; waitMs?: number; jobId?: string };
 const LANGS = ["English", "Hindi", "Telugu", "Tamil", "Spanish"];
 const NO_PROFILE: Profile = { business: "", upiId: "", lateFeePercent: 0, signature: "", equivalentCurrency: "" };
 // Currencies the ECB publishes rates for (only used for the optional approximate equivalent in emails). Invoices may be in any currency.
@@ -38,31 +38,63 @@ export default function Home() {
   const [error, setError] = useState("");
   const [live, setLive] = useState(false);
   const [elapsed, setElapsed] = useState<number | null>(null);
+  const [jobId, setJobId] = useState("");
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [waitLeft, setWaitLeft] = useState(0);
+  const stopRef = useRef(false);
   const wsRef = useRef("default");
   const hdr = () => ({ "Content-Type": "application/json", "x-workspace-id": wsRef.current });
   const [mailDrafts, setMailDrafts] = useState<Record<string, { to: string; subject: string; body: string; gmail: string }>>({});
 
   useEffect(() => {
     try { let id = localStorage.getItem("pilot-ws"); if (!id) { id = crypto.randomUUID(); localStorage.setItem("pilot-ws", id); } wsRef.current = id; } catch {}
-    try { const m = JSON.parse(localStorage.getItem("pilot-memory") || "null"); if (m) { setProfile({ ...NO_PROFILE, ...(m.profile ?? {}) }); setLanguage(m.language ?? "English"); } } catch {}
+    // Business details are NEVER restored: every visit and every refresh starts from a blank form. Also clear what older versions saved.
+    try { localStorage.removeItem("pilot-memory"); } catch {}
     fetch("/api/execute").then((r) => r.json()).then((j) => setLive(!!j.live)).catch(() => {});
     refreshActivity();
   }, []);
-  const remember = (p = profile, l = language) => localStorage.setItem("pilot-memory", JSON.stringify({ profile: p, language: l }));
   async function refreshActivity() { try { const r = await fetch("/api/history", { cache: "no-store" }); if (r.ok) setActivity(await r.json()); } catch {} }
 
-  async function run() {
-    setBusy(true); setPlan([]); setSteps([]); setRes(null); setDrafts([]); setDone({}); setError(""); setElapsed(null); remember();
-    const t0 = Date.now();
+  /** One request. The server stops cleanly when its time budget or the model's rate limit says so, and tells us how to continue. */
+  async function runOnce(job: string): Promise<{ result: Result | null; jobId: string }> {
+    let latestJob = job; let result: Result | null = null;
+    const r = await fetch("/api/run", { method: "POST", headers: hdr(), body: JSON.stringify({ request, csv: fileBase64 ? undefined : csv, fileBase64: fileBase64 || undefined, filename: filename || undefined, profile, language, today: ymd(), job_id: job || undefined }) });
+    if (!r.ok || !r.body) throw new Error((await r.json().catch(() => ({}))).error || "Request failed");
+    const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "";
+    const onEv = (ev: { type: string; data: any }) => {
+      if (ev.type === "job") { latestJob = ev.data.jobId; setJobId(ev.data.jobId); }
+      else if (ev.type === "result") { result = ev.data; if (ev.data.jobId) latestJob = ev.data.jobId; }
+      handle(ev);
+    };
+    for (;;) {
+      const { done: fin, value } = await reader.read(); if (fin) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split("\n"); buf = lines.pop() ?? "";
+      for (const l of lines.filter(Boolean)) onEv(JSON.parse(l));
+    }
+    return { result, jobId: latestJob };
+  }
+
+  async function countdown(ms: number) {
+    for (let left = Math.ceil(ms / 1000); left > 0 && !stopRef.current; left--) { setWaitLeft(left); await new Promise((r) => setTimeout(r, 1000)); }
+    setWaitLeft(0);
+  }
+
+  /** Runs the job to completion by itself: each request resumes from the saved checkpoint until nothing is left. */
+  async function run(resume = false) {
+    setBusy(true); setError(""); stopRef.current = false; setWaitLeft(0);
+    if (!resume) { setPlan([]); setSteps([]); setRes(null); setDrafts([]); setDone({}); setMailDrafts({}); setElapsed(null); setJobId(""); setProgress(null); }
+    const t0 = Date.now() - (resume ? (elapsed ?? 0) * 1000 : 0);
+    let job = resume ? jobId : ""; let prevDone = resume ? (res?.drafted ?? -1) : -1; let stuck = 0;
     try {
-      const r = await fetch("/api/run", { method: "POST", headers: hdr(), body: JSON.stringify({ request, csv: fileBase64 ? undefined : csv, fileBase64: fileBase64 || undefined, filename: filename || undefined, profile, language, today: ymd() }) });
-      if (!r.ok || !r.body) throw new Error((await r.json().catch(() => ({}))).error || "Request failed");
-      const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "";
-      for (;;) {
-        const { done: fin, value } = await reader.read(); if (fin) break;
-        buf += dec.decode(value, { stream: true });
-        const lines = buf.split("\n"); buf = lines.pop() ?? "";
-        for (const l of lines.filter(Boolean)) handle(JSON.parse(l));
+      for (let round = 0; round < 80; round++) {
+        const out = await runOnce(job); job = out.jobId;
+        const result = out.result;
+        if (!result || result.status !== "partial" || stopRef.current) break;
+        const gained = (result.drafted ?? 0) > prevDone; prevDone = result.drafted ?? prevDone;
+        stuck = gained ? 0 : stuck + 1;
+        if (stuck >= (result.waitMs ? 6 : 2)) break;   // no progress: stop and let the person press Continue
+        if (result.waitMs) await countdown(result.waitMs);
       }
     } catch (e: any) { setError(e.message); }
     setElapsed(Math.round((Date.now() - t0) / 100) / 10);
@@ -71,9 +103,10 @@ export default function Home() {
 
   function handle(ev: { type: string; data: any }) {
     if (ev.type === "plan") setPlan(ev.data);
+    else if (ev.type === "progress") { if (typeof ev.data.total === "number") setProgress({ done: ev.data.done, total: ev.data.total }); }
     else if (ev.type === "step") setSteps((s) => s.some((x) => x.id === ev.data.id) ? s.map((x) => x.id === ev.data.id ? { ...x, ...ev.data } : x) : [...s, ev.data]);
     else if (ev.type === "error") setError(ev.data);
-    else if (ev.type === "result") { setRes(ev.data); setDrafts(ev.data.drafts); }
+    else if (ev.type === "result") { setRes(ev.data); setDrafts(ev.data.drafts); setProgress({ done: ev.data.drafted ?? ev.data.drafts.length, total: ev.data.total ?? ev.data.drafts.length }); }
   }
 
   async function approve(d: Draft) {
@@ -120,9 +153,9 @@ export default function Home() {
       <h1>Invoice Pilot</h1>
       <p className="sub">Give it your invoice sheet and say what you want. It works out who is overdue, writes the right tone for each client, and queues the emails. Nothing leaves until you approve each one.</p>
 
-      <details className="panel"><summary>Your business details (saved in this browser)</summary>
+      <details className="panel" open><summary>Your business details (enter them for this session; nothing is saved or pre-filled)</summary>
         <div className="grid" style={{ marginTop: 10 }}>
-          <label>Business name<input value={profile.business} onChange={setP("business")} /></label>
+          <label>Business name (required)<input value={profile.business} onChange={setP("business")} placeholder="Your business name" /></label>
           <label>UPI ID (adds a pay link)<input value={profile.upiId} onChange={setP("upiId")} placeholder="name@bank" /></label>
           <label>Late fee % per month (0 = none)<input type="number" min={0} max={10} value={profile.lateFeePercent} onChange={setP("lateFeePercent")} /></label>
           <label>Also show an approximate equivalent in (optional)<select value={profile.equivalentCurrency ?? ""} onChange={(e) => setProfile({ ...profile, equivalentCurrency: e.target.value })}><option value="">None: keep each invoice in its own currency</option>{EQUIVALENT_CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
@@ -140,31 +173,36 @@ export default function Home() {
         <label style={{ marginTop: 12 }}>What should the agent do?<textarea value={request} onChange={(e) => setRequest(e.target.value)} /></label>
         <div className="row">
           <label style={{ margin: 0 }}>Email language <select style={{ width: "auto" }} value={language} onChange={(e) => setLanguage(e.target.value)}>{LANGS.map((x) => <option key={x}>{x}</option>)}</select></label>
-          <button className="primary" disabled={busy || (!csv.trim() && !fileBase64) || request.length < 5} onClick={run}>{busy ? "Working…" : "Chase overdue invoices"}</button>
+          <button className="primary" disabled={busy || !profile.business.trim() || (!csv.trim() && !fileBase64) || request.length < 5} onClick={() => run(false)}>{busy ? "Working…" : "Chase overdue invoices"}</button>
+          {busy && <button onClick={() => { stopRef.current = true; }}>Pause</button>}
+          {!busy && jobId && (res?.status === "partial" || (!res && !!error)) && <button className="primary" onClick={() => run(true)}>Continue{res?.remaining ? ` (${res.remaining} left)` : ""}</button>}
         </div>
+        {!profile.business.trim() && <p className="small" style={{ margin: "8px 0 0" }}>Enter your business name in the details panel above to start.</p>}
       </div>
 
       {error && <div className="panel err" role="alert">{error}</div>}
       {plan.length > 0 && (<><h2>Plan</h2><div className="panel"><ol className="plan">{plan.map((p, i) => <li key={i}>{p}</li>)}</ol></div></>)}
-      {steps.length > 0 && (<><h2>Progress</h2><div className="panel" aria-live="polite">
-        {steps.map((s) => (<div className="step" key={s.id}><span className={`badge ${s.status}`}>{s.status}</span>
+      {(progress || steps.length > 0) && (<><h2>Progress</h2><div className="panel" aria-live="polite">
+        {progress && progress.total > 0 && (<div style={{ marginBottom: 10 }}><div className="small">{progress.done} of {progress.total} drafted{waitLeft > 0 ? ` · waiting ${waitLeft}s for the model rate limit, then continuing automatically` : busy ? " · working…" : ""}</div><div style={{ height: 8, background: "rgba(255,255,255,.12)", borderRadius: 4, overflow: "hidden", marginTop: 4 }}><div style={{ height: 8, width: `${Math.round((progress.done / progress.total) * 100)}%`, background: "#35c9a6" }} /></div></div>)}
+        {steps.length > 30 && <div className="small">… {steps.length - 30} earlier step(s) hidden</div>}
+        {steps.slice(-30).map((s) => (<div className="step" key={s.id}><span className={`badge ${s.status}`}>{s.status}</span>
           <div><strong>{s.tool}</strong> <span className="small">{s.why}</span>{s.detail ? <span className="small"> · {s.detail}</span> : null}{s.summary ? <div className={`small ${s.status}`}>{s.summary}</div> : null}</div></div>))}
       </div></>)}
 
       {res && (<>
         <h2>Result</h2>
         <div className="panel"><span className="big">{drafts.length}</span> draft{drafts.length === 1 ? "" : "s"} ready{elapsed !== null ? ` in ${elapsed}s` : ""} · overdue <strong>{Object.entries(res.overdueByCurrency ?? {}).map(([c, v]) => money(c, v)).join(" · ") || "none"}</strong>
-          <p style={{ margin: "8px 0 0" }}>{res.summary}</p>
-          {res.undrafted.length > 0 && <p className="failed small">Not drafted (agent could not finish): {res.undrafted.join(", ")}. Run it again to retry these.</p>}
+          <p style={{ margin: "8px 0 0", whiteSpace: "pre-line" }}>{res.summary}</p>
+          {res.failed && res.failed.length > 0 && <p className="failed small">Could not be drafted after several attempts, so write these by hand: {res.failed.map((f) => f.id).join(", ")}.</p>}
           <div className="row"><button onClick={tracker}>Download tracker CSV</button></div></div>
 
         {drafts.map((d) => (
           <div className={`card ${d.stage} ${done[d.invoice_id] ? "sent" : ""}`} key={d.invoice_id}>
             <strong>{d.client}</strong> <span className="small">{d.invoice_id}</span>
             <div className="meta"><span>{d.currency} {d.amount.toLocaleString("en-IN")}</span><span>{d.daysOverdue} days overdue</span><span>Tone: {d.stage}</span><span>{d.email}</span></div>
-            <label>Subject<input value={d.subject} onChange={(e) => setDrafts(drafts.map((x) => x.invoice_id === d.invoice_id ? { ...x, subject: e.target.value } : x))} /></label>
-            <label style={{ marginTop: 8 }}>Message<textarea style={{ minHeight: 140 }} value={d.body} onChange={(e) => setDrafts(drafts.map((x) => x.invoice_id === d.invoice_id ? { ...x, body: e.target.value } : x))} /></label>
-            <div className="confirm">{done[d.invoice_id] && done[d.invoice_id] !== "Draft ready — not sent" ? done[d.invoice_id] + "." : (<>{live ? "Approving sends this email to the client." : "Approve to prepare this email. It is not sent automatically."} <button onClick={() => approve(d)}>{done[d.invoice_id] === "Draft ready — not sent" ? "Reopen draft" : "Approve"}</button></>)} <button onClick={() => markPaid(d.invoice_id)}>Mark as paid</button></div>
+            <label>Subject<input disabled={busy} value={d.subject} onChange={(e) => setDrafts(drafts.map((x) => x.invoice_id === d.invoice_id ? { ...x, subject: e.target.value } : x))} /></label>
+            <label style={{ marginTop: 8 }}>Message<textarea disabled={busy} style={{ minHeight: 140 }} value={d.body} onChange={(e) => setDrafts(drafts.map((x) => x.invoice_id === d.invoice_id ? { ...x, body: e.target.value } : x))} /></label>
+            <div className="confirm">{done[d.invoice_id] && done[d.invoice_id] !== "Draft ready — not sent" ? done[d.invoice_id] + "." : (<>{live ? "Approving sends this email to the client." : "Approve to prepare this email. It is not sent automatically."} <button disabled={busy} onClick={() => approve(d)}>{done[d.invoice_id] === "Draft ready — not sent" ? "Reopen draft" : "Approve"}</button></>)} <button onClick={() => markPaid(d.invoice_id)}>Mark as paid</button></div>
             {mailDrafts[d.invoice_id] && <div className="row" style={{ marginTop: 8 }}>
               <button onClick={async () => { const m = mailDrafts[d.invoice_id]; await navigator.clipboard.writeText(`To: ${m.to}\nSubject: ${m.subject}\n\n${m.body}`); setError(""); }}>Copy email</button>
               <a href={mailDrafts[d.invoice_id].gmail} target="_blank" rel="noreferrer">Open Gmail compose</a>
