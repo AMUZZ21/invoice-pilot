@@ -1,0 +1,101 @@
+﻿invoice_id,client,email,amount,due_date,currency,status
+INV-24001,Granite Dental Group,maya.bennett@granitedental.example,446.48,2024-09-12,USD,paid
+INV-24002,Northstar Logistics LLC,ethan.brooks@northstarlogistics.example,313.17,2024-04-21,USD,paid
+INV-24003,Redwood Print Shop,olivia.carter@redwoodprint.example,5903.81,2024-10-30,USD,paid
+INV-24004,Foxglove Foods Ltd.,noah.patel@foxglovefoods.example,3549.87,2024-07-15,USD,paid
+INV-24005,Oakmont Fitness LLC,ava.thompson@oakmontfitness.example,216.80,2024-10-13,USD,paid
+INV-24006,Acme Supply Co.,liam.wilson@acmesupply.example,534.02,2024-04-04,USD,paid
+INV-24007,Blue Ridge Media Co.,sophia.martinez@blueridgemedia.example,7317.75,2024-09-14,USD,paid
+INV-24008,Foxglove Foods Ltd.,noah.patel@foxglovefoods.example,6338.95,2025-01-15,USD,paid
+INV-24009,Ironwood Consulting,james.anderson@ironwoodconsulting.example,5558.83,2024-11-27,USD,paid
+INV-24010,Juniper Builders Inc.,isabella.garcia@juniperbuilders.example,2402.12,2024-06-18,USD,paid
+INV-24011,Keystone Supply Co.,lucas.brown@keystonesupply.example,7380.13,2024-10-18,USD,paid
+INV-24012,Foxglove Foods Ltd.,noah.patel@foxglovefoods.example,551.03,2024-02-10,USD,sent
+INV-24013,Granite Dental Group,maya.bennett@granitedental.example,479.85,2024-03-07,USD,paid
+INV-24014,Quarry Dental Group,mia.davis@quarrydental.example,2331.20,2024-08-08,USD,paid
+INV-24015,Lakeside Media Co.,ben.miller@lakesidemedia.example,169.95,2024-10-14,USD,paid
+INV-24016,Acme Supply Co.,liam.wilson@acmesupply.example,503.80,2024-08-25,USD,paid
+INV-24017,Foxglove Foods Ltd.,noah.patel@foxglovefoods.example,10512.51,2024-06-01,USD,paid
+INV-24018,Evergreen Fitness LLC,charlotte.moore@evergreenfitness.example,4794.26,2024-09-22,USD,paid
+INV-24019,Acme Supply Co.,liam.wilson@acmesupply.example,3538.90,2024-02-26,USD,paid
+INV-24020,Acme Supply Co.,liam.wilson@acmesupply.example,447.42,2024-08-22,USD,paid
+INV-24021,Delta Logistics LLC,henry.taylor@deltalogistics.example,8289.97,2024-11-24,USD,paid
+INV-24022,Juniper Builders Inc.,isabella.garcia@juniperbuilders.example,2039.58,2024-07-01,USD,paid
+INV-24023,Tidewater Builders Inc.,amelia.thomas@tidewaterbuilders.example,7440.12,2024-09-24,USD,paid
+INV-24024,Oakmont Fitness LLC,ava.thompson@oakmontfitness.example,5235.53,2024-04-28,USD,paid
+INV-24025,Granite Dental Group,maya.bennett@granitedental.example,282.07,2024-04-06,USD,paid
+INV-24026,Redwood Print Shop,olivia.carter@redwoodprint.example,9417.28,2024-06-30,USD,paid
+INV-24027,Tidewater Builders Inc.,amelia.thomas@tidewaterbuilders.example,392.61,2024-06-08,USD,paid
+INV-24028,Oakmont Fitness LLC,ava.thompson@oakmontfitness.example,8806.34,2024-09-27,USD,paid
+INV-24029,Foxglove Foods Ltd.,noah.patel@foxglovefoods.example,229.17,2024-08-12,USD,paid
+INV-24030,Pioneer Foods Ltd.,alex.jackson@pioneerfoods.example,2763.20,2024-06-16,USD,paid
+INV-24031,Blue Ridge Media Co.,sophia.martinez@blueridgemedia.example,8432.75,2024-05-19,USD,paid
+INV-24032,Cedar Design Studio,harper.white@cedardesign.example,7659.25,2024-12-11,USD,paid
+INV-24033,Summit Consulting,daniel.harris@summitconsulting.example,7031.36,2024-06-14,USD,paid
+INV-24034,Granite Dental Group,maya.bennett@granitedental.example,1876.43,2025-01-20,USD,sent
+INV-24035,Redwood Print Shop,olivia.carter@redwoodprint.example,2569.22,2025-01-12,USD,sent
+INV-24036,Quarry Dental Group,mia.davis@quarrydental.example,558.62,2024-05-10,USD,paid
+INV-24037,Quarry Dental Group,mia.davis@quarrydental.example,4600.95,2024-04-21,USD,paid
+INV-24038,Oakmont Fitness LLC,ava.thompson@oakmontfitness.example,10046.01,2024-03-16,USD,sent
+INV-24039,Cedar Design Studio,harper.white@cedardesign.example,8982.75,2024-11-21,USD,paid
+INV-24040,Foxglove Foods Ltd.,noah.patel@foxglovefoods.example,9833.18,2024-05-11,USD,paid
+INV-24041,Redwood Print Shop,olivia.carter@redwoodprint.example,2463.22,2024-02-18,USD,paid
+INV-24042,Redwood Print Shop,olivia.carter@redwoodprint.example,7401.32,2024-06-06,USD,paid
+INV-24043,Granite Dental Group,maya.bennett@granitedental.example,3391.84,2024-09-22,USD,paid
+INV-24044,Lakeside Media Co.,ben.miller@lakesidemedia.example,682.36,2024-08-26,USD,paid
+INV-24045,Blue Ridge Media Co.,sophia.martinez@blueridgemedia.example,1397.06,2024-03-25,USD,paid
+INV-24046,Lakeside Media Co.,ben.miller@lakesidemedia.example,533.36,2024-12-08,USD,paid
+INV-24047,Pioneer Foods Ltd.,alex.jackson@pioneerfoods.example,431.64,2024-07-27,USD,paid
+INV-24048,Granite Dental Group,maya.bennett@granitedental.example,8640.61,2024-03-29,USD,paid
+INV-24049,Pioneer Foods Ltd.,alex.jackson@pioneerfoods.example,1283.02,2024-02-03,USD,paid
+INV-24050,Pioneer Foods Ltd.,alex.jackson@pioneerfoods.example,3570.77,2025-01-05,USD,paid
+INV-24051,Northstar Logistics LLC,ethan.brooks@northstarlogistics.example,1468.48,2024-10-17,USD,paid
+INV-24052,Maple Design Studio,evelyn.martin@mapledesign.example,7477.66,2024-04-18,USD,paid
+INV-24053,Pioneer Foods Ltd.,alex.jackson@pioneerfoods.example,724.86,2024-12-23,USD,paid
+INV-24054,Foxglove Foods Ltd.,noah.patel@foxglovefoods.example,160.21,2024-12-26,USD,paid
+INV-24055,Juniper Builders Inc.,isabella.garcia@juniperbuilders.example,258.79,2024-07-20,USD,paid
+INV-24056,Northstar Logistics LLC,ethan.brooks@northstarlogistics.example,3374.12,2024-07-06,USD,paid
+INV-24057,Juniper Builders Inc.,isabella.garcia@juniperbuilders.example,1812.53,2024-11-26,USD,paid
+INV-24058,Redwood Print Shop,olivia.carter@redwoodprint.example,2793.42,2024-03-31,USD,paid
+INV-24059,Juniper Builders Inc.,isabella.garcia@juniperbuilders.example,163.57,2024-03-01,USD,paid
+INV-24060,Blue Ridge Media Co.,sophia.martinez@blueridgemedia.example,2781.72,2024-05-03,USD,paid
+INV-24061,Redwood Print Shop,olivia.carter@redwoodprint.example,2439.41,2024-08-05,USD,sent
+INV-24062,Cedar Design Studio,harper.white@cedardesign.example,6628.59,2025-01-20,USD,paid
+INV-24063,Acme Supply Co.,liam.wilson@acmesupply.example,8505.91,2024-08-23,USD,paid
+INV-24064,Lakeside Media Co.,ben.miller@lakesidemedia.example,4428.95,2024-12-14,USD,paid
+INV-24065,Tidewater Builders Inc.,amelia.thomas@tidewaterbuilders.example,1801.99,2024-05-10,USD,paid
+INV-24066,Blue Ridge Media Co.,sophia.martinez@blueridgemedia.example,2706.76,2024-04-05,USD,paid
+INV-24067,Harbor Print Shop,michael.clark@harborprint.example,249.29,2024-04-12,USD,paid
+INV-24068,Blue Ridge Media Co.,sophia.martinez@blueridgemedia.example,3894.66,2024-06-15,USD,paid
+INV-24069,Evergreen Fitness LLC,charlotte.moore@evergreenfitness.example,1199.29,2025-01-17,USD,paid
+INV-24070,Oakmont Fitness LLC,ava.thompson@oakmontfitness.example,1033.14,2024-11-06,USD,paid
+INV-24071,Redwood Print Shop,olivia.carter@redwoodprint.example,2464.97,2024-12-28,USD,sent
+INV-24072,Tidewater Builders Inc.,amelia.thomas@tidewaterbuilders.example,5326.02,2024-11-12,USD,sent
+INV-24073,Pioneer Foods Ltd.,alex.jackson@pioneerfoods.example,5530.01,2024-08-01,USD,paid
+INV-24074,Granite Dental Group,maya.bennett@granitedental.example,240.69,2024-11-03,USD,paid
+INV-24075,Maple Design Studio,evelyn.martin@mapledesign.example,1552.94,2025-01-02,USD,paid
+INV-24076,Summit Consulting,daniel.harris@summitconsulting.example,2685.78,2024-11-25,USD,sent
+INV-24077,Cedar Design Studio,harper.white@cedardesign.example,10032.64,2024-12-29,USD,paid
+INV-24078,Redwood Print Shop,olivia.carter@redwoodprint.example,8888.41,2024-07-24,USD,sent
+INV-24079,Summit Consulting,daniel.harris@summitconsulting.example,9328.84,2024-12-29,USD,paid
+INV-24080,Oakmont Fitness LLC,ava.thompson@oakmontfitness.example,2809.07,2024-04-18,USD,paid
+INV-24081,Foxglove Foods Ltd.,noah.patel@foxglovefoods.example,840.35,2024-07-18,USD,sent
+INV-24082,Acme Supply Co.,liam.wilson@acmesupply.example,1721.30,2024-09-22,USD,sent
+INV-24083,Evergreen Fitness LLC,charlotte.moore@evergreenfitness.example,5609.58,2024-05-17,USD,paid
+INV-24084,Tidewater Builders Inc.,amelia.thomas@tidewaterbuilders.example,173.78,2024-03-05,USD,sent
+INV-24085,Summit Consulting,daniel.harris@summitconsulting.example,674.80,2024-06-22,USD,paid
+INV-24086,Juniper Builders Inc.,isabella.garcia@juniperbuilders.example,7709.15,2025-01-30,USD,paid
+INV-24087,Blue Ridge Media Co.,sophia.martinez@blueridgemedia.example,9136.54,2024-04-18,USD,paid
+INV-24088,Evergreen Fitness LLC,charlotte.moore@evergreenfitness.example,795.58,2024-10-13,USD,paid
+INV-24089,Tidewater Builders Inc.,amelia.thomas@tidewaterbuilders.example,5648.66,2024-03-29,USD,paid
+INV-24090,Northstar Logistics LLC,ethan.brooks@northstarlogistics.example,1434.52,2024-07-25,USD,paid
+INV-24091,Lakeside Media Co.,ben.miller@lakesidemedia.example,9790.41,2024-05-29,USD,paid
+INV-24092,Summit Consulting,daniel.harris@summitconsulting.example,10269.99,2024-12-20,USD,sent
+INV-24093,Lakeside Media Co.,ben.miller@lakesidemedia.example,2502.90,2024-08-21,USD,paid
+INV-24094,Delta Logistics LLC,henry.taylor@deltalogistics.example,686.99,2025-01-07,USD,sent
+INV-24095,Pioneer Foods Ltd.,alex.jackson@pioneerfoods.example,7828.82,2024-08-27,USD,paid
+INV-24096,Cedar Design Studio,harper.white@cedardesign.example,5424.30,2024-07-06,USD,paid
+INV-24097,Granite Dental Group,maya.bennett@granitedental.example,1058.26,2024-06-28,USD,sent
+INV-24098,Foxglove Foods Ltd.,noah.patel@foxglovefoods.example,10419.26,2024-04-10,USD,paid
+INV-24099,Keystone Supply Co.,lucas.brown@keystonesupply.example,1133.99,2024-10-03,USD,paid
+INV-24100,Foxglove Foods Ltd.,noah.patel@foxglovefoods.example,3722.37,2024-10-09,USD,sent
