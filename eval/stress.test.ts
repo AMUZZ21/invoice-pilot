@@ -144,3 +144,24 @@ test("late fees are computed in code and appear exactly in drafts", async () => 
   await reset(); const { result } = await runJob(invoices(5));
   for (const d of result.drafts as Draft[]) assert.match(d.body, /late fee of [\d.]+ applies/);
 });
+
+test("the language setting applies to the emails only: plan, progress, summary and errors stay English", async () => {
+  await reset(); const ctx = freshCtx(invoices(4)); const events: any[] = [];
+  // The mock writes English drafts, which the server correctly rejects for Hindi, so this run ends partial; that is fine here.
+  for await (const e of runAgent("Chase everything overdue", ctx, "Hindi", { now: () => clock.t, budgetMs: 1 })) events.push(e);
+  assert.ok(!/Hindi/.test(mock.stats.planSystem), "the planning prompt never mentions the email language");
+  assert.match(mock.stats.planSystem, /English/);
+  const nonLatin = /[^\p{Script=Latin}\P{L}]/u;
+  const plan = events.find((e) => e.type === "plan").data as string[];
+  assert.ok(plan.every((x) => !nonLatin.test(x)));
+  for (const e of events) if (e.type === "step") assert.ok(!nonLatin.test(JSON.stringify(e.data)), "progress steps are English");
+  assert.ok(!nonLatin.test(events.find((e) => e.type === "result").data.summary), "summary is English");
+});
+
+test("a plan written in another script is discarded for the English default", async () => {
+  const { parsePlan } = await import("../src/lib/agent");
+  const hindi = JSON.stringify({ steps: ["चालान पढ़ें", "ईमेल लिखें", "मंजूरी लें"] });
+  const out = parsePlan(hindi);
+  assert.ok(out.every((x) => /^[\x20-\x7E]+$/.test(x)), "fell back to the English plan");
+  assert.deepEqual(parsePlan(JSON.stringify({ steps: ["Read", "Draft", "Hand over"] })), ["Read", "Draft", "Hand over"]);
+});

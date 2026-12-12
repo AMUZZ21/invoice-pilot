@@ -5,10 +5,10 @@ import type { AddressInfo } from "node:net";
 
 export const clock = { t: 0 };
 export type MockOpts = { alwaysLimit?: boolean; callsPerMinute?: number; flaky?: Set<string>; neverFix?: Set<string>; down?: boolean; latencyMs?: number; limitedModels?: Set<string> };
-export type MockStats = { calls: number; plans: number; rateLimited: number; maxPromptChars: number; draftsWritten: Record<string, number>; modelsSeen: string[] };
+export type MockStats = { planSystem: string; calls: number; plans: number; rateLimited: number; maxPromptChars: number; draftsWritten: Record<string, number>; modelsSeen: string[] };
 
 export async function startMock(o: MockOpts = {}) {
-  const stats: MockStats = { calls: 0, plans: 0, rateLimited: 0, maxPromptChars: 0, draftsWritten: {}, modelsSeen: [] };
+  const stats: MockStats = { planSystem: "", calls: 0, plans: 0, rateLimited: 0, maxPromptChars: 0, draftsWritten: {}, modelsSeen: [] };
   const window: number[] = [];
   const seen: Record<string, number> = {};
   const opts = { ...o };
@@ -22,7 +22,7 @@ export async function startMock(o: MockOpts = {}) {
       const send = (status: number, payload: unknown, headers: Record<string, string> = {}) => { res.writeHead(status, { "Content-Type": "application/json", ...headers }); res.end(JSON.stringify(payload)); };
       if (opts.alwaysLimit) return send(429, { error: { message: "Rate limit reached. Please try again in 7s." } }, { "retry-after": "7" });
       if (opts.down) return send(500, { error: { message: "upstream exploded" } });
-      if (body.response_format) { stats.plans++; return send(200, { choices: [{ message: { role: "assistant", content: JSON.stringify({ steps: ["Read sheet", "Compute", "Draft", "Hand over"] }) } }] }); }
+      if (body.response_format) { stats.plans++; stats.planSystem = String(body.messages?.[0]?.content ?? ""); return send(200, { choices: [{ message: { role: "assistant", content: JSON.stringify({ steps: ["Read sheet", "Compute", "Draft", "Hand over"] }) } }] }); }
       // Rate limit: at most N draft calls per rolling 60s of the fake clock, per model.
       const limit = opts.callsPerMinute; const limitedHere = !opts.limitedModels || opts.limitedModels.has(model);
       if (limit && limitedHere) {

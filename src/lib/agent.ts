@@ -19,11 +19,13 @@ const DEFAULT_PLAN = [
   "Hand the drafts to you; nothing is sent until you approve",
 ];
 
-function parsePlan(raw: string | null): string[] {
+export function parsePlan(raw: string | null): string[] {
   try {
     const clean = String(raw ?? "").replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
     const steps = JSON.parse(clean || "{}").steps;
     const list = Array.isArray(steps) ? steps.map((x) => String(x)).filter(Boolean).slice(0, 6) : [];
+    // The language setting applies to the emails only. A plan containing non-Latin script is discarded for the English default.
+    if (list.some((x) => /[^\p{Script=Latin}\P{L}]/u.test(x))) return DEFAULT_PLAN;
     return list.length ? list : DEFAULT_PLAN;
   } catch { return DEFAULT_PLAN; }
 }
@@ -89,7 +91,8 @@ export async function* runAgent(request: string, ctx: Ctx, language: string, opt
   const resuming = opts.resuming ?? (!!opts.resumeDrafts?.length || Object.keys(opts.priorAttempts ?? {}).length > 0);
   const attempts: Record<string, number> = { ...(opts.priorAttempts ?? {}) };
   const failures = new Map<string, string>();
-  const lang = `Write the emails in ${language}.`;
+  // `language` applies ONLY to the subject and body of the emails. Plan, progress, summary and errors are always English.
+  const lang = `Write the email subject and body in ${language}.`;
   ctx.language = language;
   const english = language.trim().toLowerCase() === "english";
   const langRule = english ? "" : `LANGUAGE (mandatory): the subject AND body of every email must be written entirely in ${language}. Do NOT write them in English, even though the user's request is in English. Keep invoice numbers, amounts, dates, currency codes and payment links exactly as given, using ordinary digits 0-9. Any draft not in ${language} is rejected by the server and you must rewrite it.\n\n`;
@@ -101,7 +104,7 @@ export async function* runAgent(request: string, ctx: Ctx, language: string, opt
   if (!resuming) {
     try {
       const r = await chat([
-        { role: "system", content: `You plan an invoice-chasing job. Return JSON {"steps": [3-5 short strings]}. ${lang}` },
+        { role: "system", content: `You plan an invoice-chasing job. Return JSON {"steps": [3-5 short strings]}. Write the steps in English only, whatever language the emails will be in.` },
         { role: "user", content: `Request: ${request}` },
       ], { json: true });
       plan = parsePlan(r.content);
