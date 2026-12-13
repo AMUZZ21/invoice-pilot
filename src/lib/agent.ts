@@ -3,6 +3,7 @@ import { toolDefs, runTool, TOOL_WHY, lateFee, upiLink } from "./tools";
 import { convertCurrencyTool } from "./external";
 import { Ctx, Draft, Invoice, whyExcluded, overdueByCurrency as sumOverdue } from "./invoices";
 import { buildSummary, unknownIds } from "./summary";
+import { parseScope } from "./scope";
 
 export type Ev = { type: "plan" | "step" | "progress" | "result" | "error"; data: any };
 
@@ -37,11 +38,10 @@ const clean = (m: Msg): Msg => ({
   ...(m.tool_calls?.length ? { tool_calls: m.tool_calls.map((c) => ({ id: c.id, type: "function" as const, function: { name: c.function.name, arguments: c.function.arguments } })) } : {}),
 });
 
-/** If the request names invoices or clients ("only Sharma Traders", "INV-102"), restrict the job to them. */
+/** Kept for callers/tests: the invoices a request targets (see scope.ts for the full parser). */
 export function targetsFromRequest(request: string, eligible: Invoice[]): Invoice[] {
-  const r = request.toLowerCase();
-  const named = eligible.filter((i) => new RegExp(`(?<![\\w-])${i.id.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`).test(r) || (i.client.length > 2 && r.includes(i.client.toLowerCase())));
-  return named.length ? named : eligible;
+  const s = parseScope(request, eligible, eligible);
+  return s.problems.length ? [] : s.targets;
 }
 
 export type RunOpts = {
@@ -117,7 +117,13 @@ export async function* runAgent(request: string, ctx: Ctx, language: string, opt
   yield { type: "step", data: { id: `${tag}-read`, tool: "read_invoices", why: TOOL_WHY.read_invoices, status: "ok", summary: resuming ? "Server-enforced first step (resuming a saved job)" : "Server-enforced first step" } };
 
   const eligible = ctx.invoices.filter((i) => !whyExcluded(i, ctx));
-  const targets = targetsFromRequest(request, eligible);
+  // Apply what the user asked for (names, exclusions, amounts, age, top-N) in code. It can only narrow the
+  // server's eligible set; anything it cannot match stops the job with a clear message instead of guessing.
+  const scope = parseScope(request, eligible, ctx.invoices);
+  const targets = scope.targets;
+  if (scope.applied.length || scope.problems.length) {
+    yield { type: "step", data: { id: `${tag}-scope`, tool: "scope_request", why: "to apply what you asked for (names, exclusions, amounts, age) in code before any drafting", status: scope.problems.length ? "retry" : "ok", summary: scope.problems.length ? scope.problems[0] : `Applied: ${scope.applied.join("; ")} → ${targets.length} invoice(s)` } };
+  }
   const targetIds = new Set(targets.map((i) => i.id));
 
   // Checkpointed drafts from earlier requests: keep only those still allowed (e.g. not marked paid in the meantime).
@@ -238,6 +244,8 @@ If draft_reminders reports failures, fix those drafts and call it again with onl
     drafted: ctx.drafts.length, undrafted, excluded: excluded.length, badRows: ctx.skipped.length, unknown: unknownIds(request, ctx.invoices.map((i) => i.id)),
     total, remaining: remainingList.length, failed: failed.length ? failed : undefined, waitMs: deferMs || undefined,
   });
+  if (scope.problems.length) summary = `${scope.problems.join("\n")}\nNothing was drafted. Nothing has been sent.\n${summary}`;
+  else if (scope.applied.length) summary = `Applied your request: ${scope.applied.join("; ")}.\n${summary}`;
   if (modelDown && status === "partial") summary += `\nThe AI model is unavailable right now (${modelDown.slice(0, 120)}). Drafts so far are saved; continue in a minute.`;
   if (outOfTime && !deferMs && status === "partial") summary += `\nThis request reached its time budget and stopped cleanly.`;
   yield { type: "result", data: { drafts: ctx.drafts, excluded, skipped: ctx.skipped, summary, overdueByCurrency: sumOverdue(ctx.invoices), undrafted, status, total, drafted: ctx.drafts.length, remaining: remainingList.length, failed, waitMs: deferMs || 0, modelDown: !!modelDown } };
