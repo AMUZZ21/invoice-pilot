@@ -8,7 +8,7 @@
 | **Live app** | https://invoicepilot-n0lc.onrender.com (the free host sleeps when idle; allow about a minute for the first load) |
 | **Demo video (3 min max)** | `[PASTE LINK]` |
 | **Repository** | https://github.com/AMUZZ21/invoice-pilot |
-| **Test dataset** | [`datasets/invoice_pilot_databrighten_100_ready.csv`](datasets/invoice_pilot_databrighten_100_ready.csv) (100 invoices, see [Dataset](#dataset)) |
+| **Test dataset** | [`datasets/invoice_pilot_databrighten_100_ready.csv`](datasets/invoice_pilot_databrighten_100_ready.csv) (100 invoices) and a 10-invoice subset, both reproducible from the original with [`scripts/convert_databrighten.py`](scripts/convert_databrighten.py); see [Dataset](#dataset) |
 
 ---
 
@@ -75,7 +75,7 @@ Each row below is an objective this entry is built to satisfy, with where to see
 | Memory across sessions | Partial | Reminder history (last reminder date and count per invoice) is stored in SQLite and used by the chase rules, and each browser keeps its own workspace id. But history is only recorded when an email is actually sent through live sending (local development), not when the public demo opens a draft; and business details are deliberately never stored. On the free host the database also resets on restart. |
 | Self-checking output | Met | Every draft is checked by code against the invoice facts (see [How it uses AI](#how-it-uses-ai)). A failing draft is sent back to the model with the reasons. |
 | Multilingual | Met | English, Hindi, Telugu, Tamil, Spanish. The language is verified by code (script share for Hindi, Telugu and Tamil; a word heuristic for Spanish). |
-| Small evaluation on 5 to 10 test tasks | Met and exceeded | 20 end-to-end behaviour checks (`npm run eval`) plus 72 unit, stress, request-scope and route tests (`npm test`). |
+| Small evaluation on 5 to 10 test tasks | Met and exceeded | 20 end-to-end behaviour checks (`npm run eval`) plus the unit, stress, request-scope, upload-safety and route tests run by `npm test` (counts in [Tests and evaluation](#tests-and-evaluation)). |
 
 ### Guardrails
 
@@ -176,7 +176,26 @@ Invoice Pilot expects a different layout, so the project uses an adapted copy: [
 
 `issue_date`, `paid_date`, `subtotal`, `tax_rate`, `tax` and `days_late` are not used by the agent and were dropped.
 
-I checked this mapping against the original published file: the first 12 rows match field for field, and the status counts match (64 + 20 = 84 paid, 16 overdue).
+The mapping is not a one-off manual edit: it is a script. The original file is kept unmodified in [`datasets/source/invoices-100.csv`](datasets/source/invoices-100.csv), the fictional contact per client is in [`datasets/contacts.csv`](datasets/contacts.csv), and [`scripts/convert_databrighten.py`](scripts/convert_databrighten.py) turns them into the files above. Running it reproduces both adapted files **byte for byte**. Amounts are written with two decimals (`216.80`), and `Open` (not present in the 100-row file, but used in the larger DataBrighten files) maps to `sent`.
+
+**Cross-check against the dataset itself.** DataBrighten publishes `days_late` for each overdue invoice, measured at 2025-01-31. For all 16 `Overdue` rows, the number of days between `due_date` and 2025-01-31 equals the published `days_late`, so the dates are read correctly.
+
+### Reproduce or regenerate the files
+
+```bash
+python scripts/convert_databrighten.py --out datasets/invoice_pilot_databrighten_100_ready.csv
+python scripts/convert_databrighten.py --sample 10 --out datasets/invoice_pilot_databrighten_10_ready.csv
+python scripts/convert_databrighten.py --shift-to 2026-12-12 --out datasets/demo_current.csv   # optional, see Limits below
+```
+
+| File | What it is |
+|---|---|
+| `invoice_pilot_databrighten_100_ready.csv` | All 100 invoices: 84 `paid`, 16 `sent` |
+| `invoice_pilot_databrighten_10_ready.csv` | A quick test file: the first 4 `paid` and the first 6 overdue invoices, in source order (6 drafts expected, 4 skipped as already paid) |
+| `source/invoices-100.csv` | Unmodified DataBrighten original (CC0) |
+| `contacts.csv` | Fictional contact and `.example` email per client |
+
+The script uses only the Python standard library.
 
 ### What is in it (verified)
 
@@ -226,8 +245,8 @@ The 16 invoices that get a reminder, with days overdue as of 12 December 2026 (t
 
 ### Limits of this dataset (read before judging results)
 
-1. **It is a 2024 snapshot, but the app measures lateness against today.** The source status is as of 31 January 2025, when the 16 overdue invoices were 11 to 356 days late (13 would be `final`, 3 `firm`). The web app always uses the date of the user's browser, so today every one of them is nearly two years late and gets the `final` tone. The tone ladder (friendly, firm, final) therefore cannot be demonstrated with this file alone. The `/api/run` endpoint accepts a `today` field (`YYYY-MM-DD`) if you want to replay the data "as of" its snapshot date; the page does not expose it. For a demonstration of all three tones use the built-in sample, which sets due dates relative to today.
-2. **Late fees look extreme at this age.** The fee is pro-rated per 30 days, so with a 2% per month policy, INV-24012 (USD 551.03, 1,036 days overdue) accrues USD 380.58, about 69% of the invoice. That is the policy arithmetic working correctly on very old data, not a bug. Set the late fee to 0 for realistic-looking emails with this file.
+1. **It is a 2024 snapshot, but the app measures lateness against today.** The source status is as of 31 January 2025, when the 16 overdue invoices were 11 to 356 days late (13 would be `final`, 3 `firm`). The web app always uses the date of the user's browser, so today every one of them is nearly two years late and gets the `final` tone. The tone ladder (friendly, firm, final) therefore cannot be demonstrated with the plain file. Two ways around it: generate a shifted copy with `--shift-to` (today's date), which moves every due date by the same amount so each invoice keeps its original `days_late` (11 to 356 days: 3 `firm` and 13 `final`, none `friendly`, same USD 55,320.32 total); or use the built-in sample, which sets due dates relative to today and shows all three tones. The `/api/run` endpoint also accepts a `today` field (`YYYY-MM-DD`) to replay the data as of its snapshot date; the page does not expose it.
+2. **Late fees look extreme at this age.** The fee is pro-rated per 30 days, so with a 2% per month policy, INV-24012 (USD 551.03, 1,036 days overdue) accrues USD 380.58, about 69% of the invoice. That is the policy arithmetic working correctly on very old data, not a bug. Set the late fee to 0 for realistic-looking emails with this file, or use the `--shift-to` copy, where the same invoice (356 days late) accrues about USD 130.78, roughly 24%.
 3. **No INR, no UPI link.** All rows are USD, so the UPI ID has no effect on this dataset (UPI is only valid for INR) and no payment link appears in these emails.
 4. **No disputed, not-due or bad-email rows.** The file exercises only two of the chase rules (paid, and eligible). The bundled sample data and the eval suite cover the others.
 5. **Only one status mapping.** `Paid late` is treated the same as `Paid`. Late-payment history is not used by the agent.
@@ -306,7 +325,8 @@ Any OpenAI-compatible provider with tool calling works through `LLM_BASE_URL` an
 | Situation | What the agent does |
 |---|---|
 | Unreadable, duplicate or invalid rows (bad date, non-positive amount, missing ID) | Lists them as "could not be read" and continues with the rest; nothing is guessed |
-| Missing required column or empty sheet | Clear error before any model call |
+| Missing required column or empty sheet | Clear error before any model call; for Excel the warning appears right after upload |
+| Corrupted, password-protected, oversized or ZIP-bomb workbook; invalid Base64 | Refused with a clear message (400 or 413) before any spreadsheet parsing; nothing reaches the model |
 | Request too short, or no usable invoices | Clear error |
 | Nothing is owed | Stops cleanly and says so |
 | Request names a client or invoice that does not match, is ambiguous, or filters everything out | Stops before any model call, says why and suggests the closest client; never falls back to chasing everyone |
@@ -331,6 +351,7 @@ Any OpenAI-compatible provider with tool calling works through `LLM_BASE_URL` an
 - Every browser gets its own isolated demo workspace, so visitors cannot change each other's statuses, history or drafts. "Reset demo data" clears only your own workspace.
 - A per-IP limit on new runs (30 per 10 minutes by default) protects the free model quota in production.
 - The business-details form always starts blank on every visit and refresh. Nothing is stored in or restored from the browser (older saved details are deleted on load), and the business name is required to start a run.
+- Uploads are bounded and checked before they are parsed (body-size cap while streaming, strict Base64, ZIP-bomb guard); see [Uploading an Excel file](#uploading-an-excel-file).
 - An audit log records run starts, tool steps, drafts and approvals.
 
 ## Large sheets, rate limits and resuming
@@ -352,10 +373,18 @@ Any OpenAI-compatible provider with tool calling works through `LLM_BASE_URL` an
 | Dates | `YYYY-MM-DD`, `DD-MM-YYYY` or `DD/MM/YYYY`; impossible dates are rejected |
 | Amounts | Must be a positive number; `₹ $ € £`, commas and spaces are stripped |
 | Currency | Any 3-letter code; each invoice is shown in its own currency and currencies are never added together |
-| File types | `.csv` (pasted or uploaded), `.xlsx`, `.xls` (first sheet only) |
+| File types | `.csv` (pasted or uploaded), `.xlsx`, `.xls` (**first worksheet only**; the page says which one was imported) |
 | Size | First **500** data rows are processed (the rest are reported as ignored); upload up to about 9 MB; pasted CSV up to 2,000,000 characters |
 | CSV details | Quoted commas, escaped quotes and multiline cells are handled; duplicate invoice IDs are reported, and the first occurrence wins |
 | Email | Basic format check only; an invalid email excludes the invoice from chasing |
+
+### Uploading an Excel file
+
+- **You see what will be processed.** An Excel upload is converted by the server, with the same code the run uses, and its rows appear in the sheet box like a pasted CSV. They can be edited before running. A line under the box shows the row count and, for Excel, the worksheet that was imported (for example "Imported worksheet “Invoices” (the first of 3; the other worksheets are ignored)").
+- **Accurate row count.** Rows are counted as CSV records, not text lines, so a client name or note with a line break inside quotes still counts as one row. More than 500 rows shows "Only the first 500 rows are processed".
+- **Early warning.** If a required column is missing, the rows are still shown and a warning names the missing columns immediately, instead of only after pressing Chase.
+- **Protected before parsing.** The request body is capped while it streams in (before any JSON parsing; over-limit requests get HTTP 413) on both `/api/preview` and `/api/run`. The file must be valid Base64 and at most about 9 MB. Workbooks are checked for ZIP-bomb sizes before the spreadsheet library opens them: at most 400 internal files, 40 MB per file, 60 MB in total and a 200x expansion ratio; encrypted and ZIP64 archives are refused. At most 5,000 rows and 100 columns of the first sheet are read, and CSV text above 2 MB is refused.
+- **Errors are shown, not swallowed.** Empty files, corrupted or password-protected workbooks, oversized files and unreadable CSVs each produce a message in the page. A slower, older upload can never overwrite a newer one.
 
 ## Run it yourself
 
@@ -401,12 +430,12 @@ Full steps are in [`docs/DEPLOY_FREE.md`](docs/DEPLOY_FREE.md). In short: push t
 ## Tests and evaluation
 
 ```bash
-npm test        # 72 unit, stress, request-scope and route/database tests (10, 50, 100 and 500 invoices, rate limits, resume, outages)
+npm test        # unit, stress, request-scope, upload-safety and route/database tests (10, 50, 100 and 500 invoices, rate limits, resume, outages, Excel upload)
 npm run eval    # 20 end-to-end behaviour checks against a running app
 BASE_URL=https://invoicepilot-n0lc.onrender.com npm run eval   # run it against the live app
 ```
 
-- `npm test`: **72 of 72 passed** (run on 13 December 2026, Next.js 14.2.35).
+- `npm test`: the last full recorded run was **72 of 72 passed** (13 December 2026, Next.js 14.2.35). The upload work then added 31 tests: 19 in `eval/upload-guards.test.ts` (CSV-aware counting, body limit, Base64, ZIP-bomb guard; dependency-free) and 12 in `eval/preview.test.ts` (100, 250, 500 and 600-row workbooks, empty, corrupted, missing columns, several worksheets, quoted commas and line breaks, invalid Base64, oversized body, and preview equal to the processed data). Run `npm test` for the current count.
 - `npm run eval` writes [`eval/RESULTS.md`](eval/RESULTS.md). **Last recorded run: 17 of 17 passed** on 12 December 2026 against https://invoicepilot-n0lc.onrender.com. Three request-variation checks were added afterwards (20 in total); the file is overwritten each time you run `npm run eval`. Some cases depend on the model, so the score can vary between runs.
 
 What the end-to-end checks cover: drafting exactly the chaseable invoices with correct amounts; never drafting paid, disputed, not-due or bad-email invoices; the server-enforced first tool call; reporting unreadable rows; stopping cleanly when nothing is owed; bad spreadsheet and too-short request errors; writing in Hindi; client names containing quoted commas; duplicate invoice IDs; no threats; the exchange-rate tool on a USD invoice; rejecting the old `confirmed: true` bypass; wrong-token approval; edited drafts that drop the amount; approval preparing a draft without sending; and per-workspace status changes.
@@ -417,7 +446,8 @@ The DataBrighten file was also run through the app's own parser and rules to con
 
 | Endpoint | Method | Purpose |
 |---|---|---|
-| `/api/run` | POST | Start or resume an agent job; streams newline-delimited JSON events (`job`, `plan`, `step`, `progress`, `result`, `error`). Body: `request`, `csv` or `fileBase64` + `filename`, `profile`, `language`, `today` (optional, `YYYY-MM-DD`), `job_id` (to resume) |
+| `/api/run` | POST | Start or resume an agent job; streams newline-delimited JSON events (`job`, `plan`, `step`, `progress`, `result`, `error`). Body: `request`, `csv` or `fileBase64` + `filename`, `profile`, `language`, `today` (optional, `YYYY-MM-DD`), `job_id` (to resume). Bodies over about 13 MB are refused with 413 |
+| `/api/preview` | POST | Convert an uploaded Excel file (`fileBase64` + `filename`) to the CSV text the run will read; returns `csv`, `rows`, `sheet`, `sheetCount`, `truncated` and an optional `warning`. Stores nothing |
 | `/api/execute` | GET / POST | GET reports whether live sending is on. POST approves a draft: `draft_id`, `approval_token`, edited `subject` and `body` |
 | `/api/status` | POST | Mark an invoice `paid`, `disputed`, `sent` or `open` in your workspace |
 | `/api/history` | GET | Activity, replies and reminder history for your workspace |
@@ -435,10 +465,12 @@ The DataBrighten file was also run through the app's own parser and rules to con
 - `src/lib/llm.ts`: model client with rate-limit-aware retry and model fallback
 - `src/lib/summary.ts`: result summary built by code
 - `src/lib/invoices.ts`: CSV/XLSX parsing, tone stages and chase policy
+- `src/lib/csvcount.ts`, `src/lib/body.ts`, `src/lib/zipguard.ts`: CSV-aware row counting, streaming body limit and Base64 checks, ZIP-bomb guard (all dependency-free)
 - `src/lib/db.ts`: SQLite (drafts, one-time approvals, audit log, jobs, workspaces)
-- `src/app/api/*`: run, execute (approval), status, reset, history, health, inbound webhook
+- `src/app/api/*`: run, preview (Excel to CSV), execute (approval), status, reset, history, health, inbound webhook
 - `src/app/page.tsx`: the single-page interface
-- `datasets/`: the adapted DataBrighten invoice file
+- `datasets/`: the adapted DataBrighten invoice files, the unmodified source, and the contact list
+- `scripts/convert_databrighten.py`: reproducible conversion of the DataBrighten source
 - `eval/`: unit, stress and end-to-end checks and the latest results
 - `docs/`: free deployment guide, demo script, submission notes
 
@@ -456,7 +488,10 @@ The DataBrighten file was also run through the app's own parser and rules to con
 
 **Data and input**
 
-- **500 rows per sheet**, first sheet only for Excel, about 9 MB per upload.
+- **500 rows per sheet**, first worksheet only for Excel (the page says which one was read), about 9 MB per upload.
+- **Excel formulas** are read from the values Excel saved with the file. A workbook written by a script that never calculated its formulas has empty cells there, and a `TOTAL` row with formulas appears as one unreadable row.
+- **ZIP guard limits.** It checks the sizes an archive declares. A deliberately dishonest archive that lies about its sizes would not be caught by it; the 9 MB cap, the body limit and the host's memory limit are the remaining protection. Legacy `.xls` files are accepted by size only. Password-protected workbooks are not supported.
+- **Excel preview needs the server** (the conversion runs there); CSV is read in the browser.
 - **Dates and "today".** Days overdue are measured from the date in the user's browser; there is no time-zone handling beyond that.
 - **Currency.** Invoices are never converted or totalled across currencies. The approximate equivalent works only for currencies the ECB publishes (about 30) and is indicative only. UPI links are INR only.
 - **Request understanding is rule-based, not free-form.** Names (full or a unique first word), IDs, exclusions, amount, age and top-N are understood. Criteria it does not recognise (for example "only clients in Mumbai") are not applied, so check the `Applied:` line in the progress list. Amount filters compare each invoice in its own currency.
@@ -472,6 +507,6 @@ The DataBrighten file was also run through the app's own parser and rules to con
 
 ## Credits and licensing
 
-- Test data: [DataBrighten sample invoice dataset](https://databrighten.com/datasets/invoices/) (synthetic, seed 42; the source page states CC0, free for any use). The file in `datasets/` is an adapted copy as described above. Credit to DataBrighten is appropriate even though the page states no attribution requirement.
+- Test data: [DataBrighten sample invoice dataset](https://databrighten.com/datasets/invoices/) (synthetic, seed 42; the source page states CC0, free for any use). `datasets/source/invoices-100.csv` is an unmodified copy; the other files in `datasets/` are adapted from it by `scripts/convert_databrighten.py` as described above. Credit to DataBrighten is appropriate even though the page states no attribution requirement.
 - Exchange rates: [Frankfurter](https://frankfurter.dev) (European Central Bank reference rates).
 - Built with Next.js, React, better-sqlite3, Papa Parse and SheetJS.
