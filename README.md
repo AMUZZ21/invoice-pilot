@@ -58,7 +58,7 @@ Each row below is an objective this entry is built to satisfy, with where to see
 
 | # | Objective | How Invoice Pilot meets it | Status |
 |---|---|---|---|
-| 1 | A plain-language request starts the agent | A free-text request box starts every run. Requests shorter than 5 characters are refused. The request can narrow the job ("only INV-24012", "only Foxglove Foods Ltd."). | Met |
+| 1 | A plain-language request starts the agent | A free-text request box starts every run. Requests shorter than 5 characters are refused. The request can narrow the job in code: by invoice or client ("only Foxglove"), by exclusion ("everything except Redwood Print Shop", "skip INV-24012"), by amount ("over $5,000"), by age ("more than 60 days overdue") or "the top 3 largest". A name it cannot match stops the job with a question instead of guessing. | Met |
 | 2 | Visible plan and step-by-step progress, naming the tool and why | The model writes a 3 to 5 step plan that is shown first. Every tool step appears in a progress list with its status and a one-line "why" (for example `read_invoices: to see what is overdue and what must not be chased`). | Met |
 | 3 | At least two real tools or APIs | One LLM tool-calling API (Groq, OpenAI-compatible), plus a live ECB exchange-rate API (Frankfurter), SQLite, spreadsheet parsers and Gmail compose. See the caveat below about the DataBrighten dataset. | Met, with a dataset caveat |
 | 4 | Confirmation before any action that sends, pays, books, deletes or publishes | Every draft needs a separate approve click. The server issues a one-time approval token per draft, re-validates the exact edited text, and claims the draft atomically before any side effect. The public deployment cannot send email at all. | Met |
@@ -75,7 +75,7 @@ Each row below is an objective this entry is built to satisfy, with where to see
 | Memory across sessions | Partial | Reminder history (last reminder date and count per invoice) is stored in SQLite and used by the chase rules, and each browser keeps its own workspace id. But history is only recorded when an email is actually sent through live sending (local development), not when the public demo opens a draft; and business details are deliberately never stored. On the free host the database also resets on restart. |
 | Self-checking output | Met | Every draft is checked by code against the invoice facts (see [How it uses AI](#how-it-uses-ai)). A failing draft is sent back to the model with the reasons. |
 | Multilingual | Met | English, Hindi, Telugu, Tamil, Spanish. The language is verified by code (script share for Hindi, Telugu and Tamil; a word heuristic for Spanish). |
-| Small evaluation on 5 to 10 test tasks | Met and exceeded | 17 end-to-end behaviour checks (`npm run eval`) plus 52 unit, stress and route tests (`npm test`). |
+| Small evaluation on 5 to 10 test tasks | Met and exceeded | 20 end-to-end behaviour checks (`npm run eval`) plus 72 unit, stress, request-scope and route tests (`npm test`). |
 
 ### Guardrails
 
@@ -248,7 +248,13 @@ The 16 invoices that get a reminder, with days overdue as of 12 December 2026 (t
    - missing a valid client email;
    - already reminded 3 times ("needs a phone call");
    - reminded fewer than 3 days ago.
-4. **Narrowing by request.** If the request names an invoice ID or a client's full name as written in the sheet (for example `INV-24012` or `Foxglove Foods Ltd.`), the job is limited to those invoices.
+4. **Narrowing by request, in code.** `src/lib/scope.ts` turns the request into a restriction of the eligible set. It can only narrow, never widen, and it never guesses:
+   - invoices and clients by ID, full name or a distinctive first word (`INV-24012`, `Foxglove Foods Ltd.`, `Foxglove`);
+   - exclusions (`except`, `skip`, `don't chase`, `but not`), including negated filters ("everything except those over 5k" keeps the small ones);
+   - amount filters (`over $5,000`, `under 1k`, `between 500 and 3000`) and age filters (`more than 60 days overdue`, `at least 2 weeks late`), strict for "over" and inclusive for "at least";
+   - `the top 3 largest` and `the 3 oldest`;
+   - phrases that are requests to the client ("ask them to pay within 7 days"), tone or language are never read as filters.
+   A name that matches nothing ("Foxglov"), an ambiguous first word ("Summit" when two clients start with it), an invoice ID that is not in the sheet, or a filter that matches nothing stops the job before any model call and says why ("Did you mean Foxglove Foods Ltd.?"). The progress list shows an `Applied:` line so the user can see how the request was read.
 5. **Tone by age.** 1 to 7 days overdue is `friendly`, 8 to 30 is `firm`, 31 or more is `final` (formal and polite, no threats).
 6. **Facts in code, wording by the model.** For every eligible invoice the code computes the late fee and total due, the UPI link (INR only) and the optional approximate currency equivalent. The model only writes the words.
 7. **Drafting in small batches.** Invoices are drafted 4 at a time (`BATCH_SIZE`), each batch from a fresh small context, so the prompt size is the same for 10 invoices or 500. Each batch gets up to 3 rounds (draft, fix, fix).
@@ -264,6 +270,7 @@ The 16 invoices that get a reminder, with days overdue as of 12 December 2026 (t
 | `calc_late_fee` | Pro-rated late fee from the user's policy (0 to 10% per month) | Local deterministic function |
 | `make_upi_link` | Builds a UPI pay link for INR invoices when a UPI ID is given | Local function |
 | `convert_currency` | Approximate equivalent in the currency the user chose, using the live ECB reference rate | **External API: Frankfurter (api.frankfurter.dev), no key.** Cached for 1 hour. On failure it tells the agent to continue without a conversion. The invoice amount always stays in its own currency. |
+| `scope_request` | Applies the request (names, exclusions, amount, age, top-N) to the eligible set | Local deterministic function (`src/lib/scope.ts`) |
 | `draft_reminders` | Validates and saves drafts | Local validation plus SQLite persistence |
 | LLM provider | Planning and writing | Groq (OpenAI-compatible tool calling), default `openai/gpt-oss-120b`, fallback `openai/gpt-oss-20b` |
 | Spreadsheet parsing | CSV and Excel input | Papa Parse (CSV), SheetJS (`.xlsx`, `.xls`) |
@@ -302,6 +309,7 @@ Any OpenAI-compatible provider with tool calling works through `LLM_BASE_URL` an
 | Missing required column or empty sheet | Clear error before any model call |
 | Request too short, or no usable invoices | Clear error |
 | Nothing is owed | Stops cleanly and says so |
+| Request names a client or invoice that does not match, is ambiguous, or filters everything out | Stops before any model call, says why and suggests the closest client; never falls back to chasing everyone |
 | Model returns an invalid draft | Sends the failures back with reasons; after 3 failed attempts for that invoice it is reported for manual handling and the job still finishes |
 | Model rate limit (HTTP 429) | Tries the fallback model first, then waits for the provider's own "try again in N s" and shows the wait in the progress list |
 | Model retired or unavailable | Falls back to the next configured model; otherwise saves finished drafts and reports that the model is unavailable |
@@ -385,7 +393,7 @@ Full steps are in [`docs/DEPLOY_FREE.md`](docs/DEPLOY_FREE.md). In short: push t
 ## Walkthrough for judges
 
 1. **Main task.** Open the live app, click **Load sample data** (or upload the DataBrighten file), enter a business name, and click **Chase overdue invoices**. With the DataBrighten file expect: a plan, a progress list with tool names and reasons, **16 drafts**, **84 skipped (Already paid)**, overdue **USD 55,320.32**, and "Nothing has been sent".
-2. **A variation.** Change the request to "Only chase Foxglove Foods Ltd." (use the client's full name as written in the sheet, or the invoice IDs) and pick **Spanish** in the language box (the language is a setting, not part of the request text). Expect 3 drafts (INV-24012, INV-24081, INV-24100) written in Spanish. To exercise the exchange-rate API, choose an equivalent currency before running.
+2. **A variation.** Change the request to "Only chase Foxglove" (or "Chase everything except Redwood Print Shop", or "Only invoices over $5,000") and pick **Spanish** in the language box (the language is a setting, not part of the request text). Expect 3 drafts (INV-24012, INV-24081, INV-24100) written in Spanish. To exercise the exchange-rate API, choose an equivalent currency before running.
 3. **Forced failure.** Paste a CSV with one impossible date and one duplicate invoice ID. The app lists the unreadable rows instead of guessing and continues with the rest. Also try a CSV missing a required column to see the clear error.
 4. **Approval gate.** Edit one draft, then delete the invoice number or amount and click Approve: it is rejected. Restore it and approve: the app opens Gmail compose and reports "Draft ready, not sent". Nothing is ever sent from the public app.
 5. **Reset.** Use **Reset demo data** to clear your workspace.
@@ -393,13 +401,13 @@ Full steps are in [`docs/DEPLOY_FREE.md`](docs/DEPLOY_FREE.md). In short: push t
 ## Tests and evaluation
 
 ```bash
-npm test        # 52 unit, stress and route/database tests (10, 50, 100 and 500 invoices, rate limits, resume, outages)
-npm run eval    # 17 end-to-end behaviour checks against a running app
+npm test        # 72 unit, stress, request-scope and route/database tests (10, 50, 100 and 500 invoices, rate limits, resume, outages)
+npm run eval    # 20 end-to-end behaviour checks against a running app
 BASE_URL=https://invoicepilot-n0lc.onrender.com npm run eval   # run it against the live app
 ```
 
-- `npm test`: **52 of 52 passed** (run on 12 December 2026).
-- `npm run eval` writes [`eval/RESULTS.md`](eval/RESULTS.md). **Latest result: 17 of 17 passed**, run on 12 December 2026 against https://invoicepilot-n0lc.onrender.com. Some cases depend on the model, so the score can vary between runs.
+- `npm test`: **72 of 72 passed** (run on 13 December 2026, Next.js 14.2.35).
+- `npm run eval` writes [`eval/RESULTS.md`](eval/RESULTS.md). **Last recorded run: 17 of 17 passed** on 12 December 2026 against https://invoicepilot-n0lc.onrender.com. Three request-variation checks were added afterwards (20 in total); the file is overwritten each time you run `npm run eval`. Some cases depend on the model, so the score can vary between runs.
 
 What the end-to-end checks cover: drafting exactly the chaseable invoices with correct amounts; never drafting paid, disputed, not-due or bad-email invoices; the server-enforced first tool call; reporting unreadable rows; stopping cleanly when nothing is owed; bad spreadsheet and too-short request errors; writing in Hindi; client names containing quoted commas; duplicate invoice IDs; no threats; the exchange-rate tool on a USD invoice; rejecting the old `confirmed: true` bypass; wrong-token approval; edited drafts that drop the amount; approval preparing a draft without sending; and per-workspace status changes.
 
@@ -420,6 +428,7 @@ The DataBrighten file was also run through the app's own parser and rules to con
 ## Project structure
 
 - `src/lib/agent.ts`: planning, batching and the tool loop
+- `src/lib/scope.ts`: request parsing (names, exclusions, amount, age, top-N); narrows the job, never widens it
 - `src/lib/tools.ts`: tool definitions, deterministic rules, draft validation
 - `src/lib/validate.ts`: validation shared by the agent and the approval endpoint
 - `src/lib/external.ts`: Frankfurter exchange-rate client
@@ -450,7 +459,7 @@ The DataBrighten file was also run through the app's own parser and rules to con
 - **500 rows per sheet**, first sheet only for Excel, about 9 MB per upload.
 - **Dates and "today".** Days overdue are measured from the date in the user's browser; there is no time-zone handling beyond that.
 - **Currency.** Invoices are never converted or totalled across currencies. The approximate equivalent works only for currencies the ECB publishes (about 30) and is indicative only. UPI links are INR only.
-- **Client matching in a request** is by exact full name as written in the sheet or by invoice ID; a partial name such as "Foxglove" does not match.
+- **Request understanding is rule-based, not free-form.** Names (full or a unique first word), IDs, exclusions, amount, age and top-N are understood. Criteria it does not recognise (for example "only clients in Mumbai") are not applied, so check the `Applied:` line in the progress list. Amount filters compare each invoice in its own currency.
 - **Email check** is format-only; it does not confirm that the mailbox exists.
 - **Dataset limits** are listed in [Dataset](#dataset), notably that the 2024 data is read against today's date.
 
