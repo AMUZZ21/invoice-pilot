@@ -4,6 +4,7 @@ import { parseInvoices, parseSpreadsheet, Ctx, Profile, Draft } from "@/lib/invo
 import { loadHistory, saveRun, audit, applyStoredInvoiceStatuses, createJob, getJob, lockJob, touchJob, finishJob, checkpointDraft, loadJobDrafts, recordJobFailure, loadJobAttempts } from "@/lib/db";
 import { workspaceOf } from "@/lib/ws";
 import { allow } from "@/lib/ratelimit";
+import { BodyTooLarge, base64Bytes, isBase64, readJsonLimited } from "@/lib/body";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -21,14 +22,18 @@ const cleanProfile = (p: Partial<Profile>): Profile => ({
 export async function POST(req: Request) {
   const ws = workspaceOf(req);
   let b: { request?: string; csv?: string; fileBase64?: string; filename?: string; profile?: Profile; language?: string; today?: string; job_id?: string };
-  try { b = await req.json(); } catch { return Response.json({ error: "Invalid JSON" }, { status: 400 }); }
+  // The size cap is enforced while the body streams in, before JSON parsing (a 9 MB file is ~12 MB as Base64; CSV text is capped at 2 MB).
+  try { b = (await readJsonLimited(req, 13_000_000)) as typeof b; }
+  catch (e) { return e instanceof BodyTooLarge ? Response.json({ error: "Request is too large (spreadsheets are limited to 9 MB)." }, { status: 413 }) : Response.json({ error: "Invalid JSON" }, { status: 400 }); }
+  if (!b || typeof b !== "object") return Response.json({ error: "Invalid JSON" }, { status: 400 });
   const resumeId = typeof b.job_id === "string" ? b.job_id.trim() : "";
   // Only brand-new jobs count against the per-IP limit; continuing a job is how a big sheet finishes.
   if (!resumeId && !allow(req)) return Response.json({ error: "Too many runs from this network in the last few minutes. Please wait a bit and try again." }, { status: 429 });
   const request = String(b.request ?? "").trim().slice(0, 800);
   if (!resumeId && request.length < 5) return Response.json({ error: "Tell the agent what to do." }, { status: 400 });
 
-  if (b.fileBase64 && b.fileBase64.length > 12_000_000) return Response.json({ error: "Spreadsheet is too large (maximum 9 MB)." }, { status: 413 });
+  if (b.fileBase64 && (typeof b.fileBase64 !== "string" || !isBase64(b.fileBase64))) return Response.json({ error: "The file data is not valid Base64." }, { status: 400 });
+  if (b.fileBase64 && base64Bytes(b.fileBase64) > 9 * 1024 * 1024) return Response.json({ error: "Spreadsheet is too large (maximum 9 MB)." }, { status: 413 });
   let today = isDate(b.today) ? b.today! : new Date().toISOString().slice(0, 10);
   let parsed;
   try { parsed = b.fileBase64 ? parseSpreadsheet(Buffer.from(b.fileBase64, "base64"), String(b.filename ?? "upload.xlsx"), today) : parseInvoices(String(b.csv ?? "").slice(0, 2_000_000), today); }

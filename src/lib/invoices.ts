@@ -1,5 +1,7 @@
 import Papa from "papaparse";
 import * as XLSX from "xlsx";
+import { assertSafeWorkbook } from "./zipguard";
+import { countRecords } from "./csvcount";
 export type Profile = { business: string; upiId: string; lateFeePercent: number; signature: string; equivalentCurrency?: string };
 export type History = Record<string, { last: string; count: number }>;
 export type Stage = "not_due" | "friendly" | "firm" | "final";
@@ -57,12 +59,36 @@ export function parseInvoices(csv: string, today: string): { invoices: Invoice[]
   return { invoices, skipped };
 }
 
-export function parseSpreadsheet(buffer: Buffer, filename: string, today: string) {
+/** Most data rows read from a sheet at all (the agent itself processes at most 500). Protects against enormous workbooks. */
+export const SHEET_READ_ROW_CAP = 5000;
+export type SheetImport = { csv: string; sheet: string; sheetCount: number; truncated: boolean };
+
+/**
+ * First worksheet of a workbook as CSV text, plus facts about what was (and was not) imported. The run and the on-page
+ * preview both use this, so what you see is what is processed. Only the FIRST worksheet is ever read.
+ */
+export function importSpreadsheet(buffer: Buffer, filename: string): SheetImport {
   if (!filename.toLowerCase().endsWith(".xlsx") && !filename.toLowerCase().endsWith(".xls")) throw new Error("Unsupported spreadsheet. Upload .csv, .xlsx or .xls.");
-  const workbook = XLSX.read(buffer, { type: "buffer", cellDates: true, dateNF: "yyyy-mm-dd" });
+  assertSafeWorkbook(buffer, filename);
+  let workbook: XLSX.WorkBook;
+  try { workbook = XLSX.read(buffer, { type: "buffer", cellDates: true, dateNF: "yyyy-mm-dd", sheetRows: SHEET_READ_ROW_CAP + 2 }); }
+  catch { throw new Error("That file could not be read as a spreadsheet (it may be corrupted)."); }
   const first = workbook.SheetNames[0]; if (!first) throw new Error("Workbook has no sheets.");
-  const csv = XLSX.utils.sheet_to_csv(workbook.Sheets[first]);
-  return parseInvoices(csv, today);
+  const ws = workbook.Sheets[first];
+  if (!ws || !ws["!ref"]) throw new Error(`The first worksheet (“${first}”) is empty.`);
+  const range = XLSX.utils.decode_range(ws["!ref"]);
+  const cols = range.e.c - range.s.c + 1;
+  if (cols > 100) throw new Error(`The first worksheet (“${first}”) has ${cols} columns; an invoice sheet needs about 7.`);
+  const csv = XLSX.utils.sheet_to_csv(ws);
+  if (csv.length > 2_000_000) throw new Error("The first worksheet is too large to import.");
+  return { csv, sheet: first, sheetCount: workbook.SheetNames.length, truncated: countRecords(csv) > SHEET_READ_ROW_CAP };
+}
+
+/** Kept for existing callers: just the CSV text. */
+export const spreadsheetToCsv = (buffer: Buffer, filename: string) => importSpreadsheet(buffer, filename).csv;
+
+export function parseSpreadsheet(buffer: Buffer, filename: string, today: string) {
+  return parseInvoices(spreadsheetToCsv(buffer, filename), today);
 }
 
 // Single source of truth for "may we chase this invoice?". Tools enforce it, so the model cannot override it.
