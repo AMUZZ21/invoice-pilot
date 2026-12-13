@@ -84,6 +84,18 @@ const cases = [
     if (!(await post("/api/status", { invoice_id: "A1", status: "paid" })).ok) return false;
     return (await go(one)).result.drafts.length === 0;
   }],
+  ["Request variation: 'except <client>' excludes that client (never drafts only it)", async () => {
+    const { result: r } = await go(base1, { request: "Chase everything except Alpha" });
+    return JSON.stringify(ids(r).sort()) === JSON.stringify(["B1", "C1"]);
+  }],
+  ["Request variation: an amount filter narrows the job", async () => {
+    const { result: r } = await go(base1, { request: "Only invoices over 50000" });
+    return JSON.stringify(ids(r).sort()) === JSON.stringify(["B1", "C1"]);
+  }],
+  ["A mistyped client name stops with a question instead of chasing everyone", async () => {
+    const { result: r } = await go(base1, { request: "Only chase Alph" });
+    return r.drafts.length === 0 && /couldn't match/.test(r.summary) && /Alpha/.test(r.summary);
+  }],
 ];
 
 let pass = 0, fail = 0, skip = 0; const lines = [];
