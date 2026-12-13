@@ -103,3 +103,15 @@ test("agent: a name it cannot match makes NO model draft call and drafts nothing
   assert.equal(result.drafts.length, 0); assert.equal(mock.stats.calls, 0);
   assert.match(result.summary, /couldn't match "Foxglov"/); assert.match(result.summary, /Nothing has been sent/);
 });
+
+test("exclusions worded around the name never invert", () => {
+  for (const r of ["leave Oakmont alone", "Leave Oakmont Fitness out", "Oakmont can wait", "hold off on Oakmont", "leave out Oakmont", "no reminder for Oakmont"]) {
+    const got = ids(r);
+    assert.ok(!got.includes("INV-4") && got.length === eligible.length - 1, r);
+  }
+});
+test("number words work in age filters", () => assert.deepEqual(ids("anything older than two months"), ids("anything older than 2 months")));
+test("vague size asks instead of chasing everyone", () => {
+  assert.deepEqual(ids("just the big ones"), ["STOP"]);
+  assert.equal(ids("Friendly for new ones, firm for old ones").length, eligible.length);
+});

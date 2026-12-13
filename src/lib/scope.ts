@@ -21,11 +21,15 @@ export type ScopeResult = {
   problems: string[];
 };
 
-const NEG = /(?<![a-z0-9-])(except|excluding|exclude|skip|skipping|ignore|ignoring|without|not|don t|dont|do not|never|other than|leave out|leaving out|but|apart from|besides)(?![a-z0-9-])/g;
+const NEG = /(?<![a-z0-9-])(except|excluding|exclude|skip|skipping|ignore|ignoring|without|not|don t|dont|do not|never|other than|leave out|leaving out|but|apart from|besides|hold off on|hold off|omit|remove|drop|no reminders? (?:for|to)|no emails? (?:for|to))(?![a-z0-9-])/g;
 const POS = /(?<![a-z0-9-])(only|just|solely|focus on|limit to|restrict to)(?![a-z0-9-])/g;
 const LEGAL = new Set(["ltd", "limited", "llc", "inc", "incorporated", "co", "corp", "corporation", "pvt", "private", "plc", "llp", "gmbh", "and"]);
 const GENERIC = new Set(["the", "new", "old", "first", "best", "great", "global", "national", "general", "united", "american", "royal", "prime", "smart", "bright", "blue", "green", "red", "pacific", "atlantic", "north", "south", "east", "west", "city", "metro"]);
 const NOT_A_NAME = new Set(["friendly", "firm", "final", "polite", "formal", "english", "hindi", "telugu", "tamil", "spanish", "gmail", "inr", "usd", "eur", "gbp", "overdue", "invoices", "invoice", "clients", "client", "those", "these", "the", "this", "that", "everyone", "everything", "anyone", "anything", "all", "emails", "email", "reminders", "reminder", "a", "an", "one", "two", "three"]);
+
+const NUMBERS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+/** "just the big ones" has no number to apply, so the job asks instead of chasing everyone. */
+const VAGUE = /\b(?:only|just)\s+(?:(?:chase|remind|email)\s+)?(?:the\s+)?(big|bigger|large|larger|small|smaller|old|older|new|newer|recent)\s+(?:ones|invoices|clients|accounts)\b/i;
 
 type Bound = { v: number; strict: boolean };
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -45,7 +49,15 @@ function coreName(client: string): string[] {
   return core.length ? core : t;
 }
 
-function modeAt(folded: string, idx: number): "include" | "exclude" {
+/** Exclusions worded around the name: "leave X alone", "leave out X", "X can wait". */
+const AFTER = /^(?:\s+[a-z0-9-]+){0,3}?\s+(?:alone|out|off|can wait|for now|for later)(?![a-z0-9-])/;
+
+function modeAt(folded: string, idx: number, len = 0): "include" | "exclude" {
+  if (len) {
+    const rest = folded.slice(idx + len);
+    if (/(?<![a-z])leave\s+(?:[a-z0-9-]+\s+){0,3}$/.test(folded.slice(0, idx)) && AFTER.test(rest)) return "exclude";
+    if (/^(?:\s+[a-z0-9-]+){0,2}?\s+can wait(?![a-z])/.test(rest)) return "exclude";
+  }
   let best = -1; let mode: "include" | "exclude" = "include";
   for (const [re, m] of [[NEG, "exclude"], [POS, "include"]] as const) {
     re.lastIndex = 0; let x: RegExpExecArray | null;
@@ -85,7 +97,7 @@ export function parseScope(request: string, eligible: Invoice[], all: Invoice[] 
     // ---- invoice ids ----
     for (const [low, real] of ids) {
       const re = wordRe(low); let m: RegExpExecArray | null;
-      while ((m = re.exec(c))) (modeAt(c, m.index) === "exclude" ? excludeIds : includeIds).add(real);
+      while ((m = re.exec(c))) (modeAt(c, m.index, m[0].length) === "exclude" ? excludeIds : includeIds).add(real);
     }
     // An id-shaped token that is not in the sheet must stop the job when it was meant as a target.
     for (const m of c.matchAll(/(?<![a-z0-9-])([a-z]+)-(\d+)(?![a-z0-9-])/g)) {
@@ -96,13 +108,13 @@ export function parseScope(request: string, eligible: Invoice[], all: Invoice[] 
     const matchedClients = new Set<string>();
     for (const [client, t] of cores) {
       const m = wordRe(t.join(" ")).exec(c);
-      if (m) { (modeAt(c, m.index) === "exclude" ? excludeClients : includeClients).add(client); matchedClients.add(client); }
+      if (m) { (modeAt(c, m.index, m[0].length) === "exclude" ? excludeClients : includeClients).add(client); matchedClients.add(client); }
     }
     for (const [tok, owners] of firstTokenOwners) {
       if (tok.length < 4 || GENERIC.has(tok)) continue;
       const m = wordRe(tok).exec(c); if (!m) continue;
       if (owners.some((o) => matchedClients.has(o))) continue;
-      if (owners.length === 1) { (modeAt(c, m.index) === "exclude" ? excludeClients : includeClients).add(owners[0]); matchedClients.add(owners[0]); }
+      if (owners.length === 1) { (modeAt(c, m.index, m[0].length) === "exclude" ? excludeClients : includeClients).add(owners[0]); matchedClients.add(owners[0]); }
       else ambiguous.push(`"${tok}" could mean ${owners.slice(0, 4).join(" or ")}. Please use the full client name.`);
     }
     // A capitalised name after "only/just" that matches nothing in the sheet: stop and ask, never guess.
@@ -115,6 +127,8 @@ export function parseScope(request: string, eligible: Invoice[], all: Invoice[] 
 
     // ---- numeric filters, on a working copy so a span is never matched twice ----
     let t = " " + raw.toLowerCase().replace(/(\d),(?=\d{3}(?!\d))/g, "$1") + " ";
+    // "two months" -> "2 months", only in front of a time unit so client names are untouched.
+    t = t.replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?=\s+(?:days?|weeks?|months?|years?)\b)/g, (w) => String(NUMBERS.indexOf(w) + 1));
     const inverted = (idx: number) => modeAt(fold(t), idx) === "exclude";
     const take = (re: RegExp, fn: (m: RegExpExecArray) => boolean | void) => {
       re.lastIndex = 0; let x: RegExpExecArray | null; const spans: Array<[number, number]> = [];
@@ -161,6 +175,8 @@ export function parseScope(request: string, eligible: Invoice[], all: Invoice[] 
   }
 
   // ---- problems first: never guess ----
+  const vague = VAGUE.exec(request);
+  if (vague) problems.push(`How should I define "${vague[1].toLowerCase()}"? Give a number, for example "over 10000" or "more than 60 days overdue".`);
   problems.push(...ambiguous);
   for (const id of new Set(unknownIds)) problems.push(`Invoice ${id} is not in the sheet.`);
   for (const u of unmatched) {
