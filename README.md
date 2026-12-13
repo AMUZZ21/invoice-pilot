@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | **Live app** | https://invoicepilot-n0lc.onrender.com (the free host sleeps when idle; allow about a minute for the first load) |
-| **Demo video (3 min max)** | `[PASTE LINK]` |
+| **Demo** | https://amuzz21.github.io/invoicepilot-presentation/ |
 | **Repository** | https://github.com/AMUZZ21/invoice-pilot |
 | **Test dataset** | [`datasets/invoice_pilot_databrighten_100_ready.csv`](datasets/invoice_pilot_databrighten_100_ready.csv) (100 invoices) and a 10-invoice subset, both reproducible from the original with [`scripts/convert_databrighten.py`](scripts/convert_databrighten.py); see [Dataset](#dataset) |
 
