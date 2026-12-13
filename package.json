@@ -10,19 +10,19 @@
     "test": "tsx --test eval/unit.test.ts eval/extra.test.ts eval/language.test.ts eval/stress.test.ts eval/jobs.test.ts eval/fresh-page.test.ts eval/llm.test.ts"
   },
   "dependencies": {
-    "next": "14.2.15",
+    "better-sqlite3": "^11.7.0",
+    "next": "14.2.35",
+    "papaparse": "^5.4.1",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "better-sqlite3": "^11.7.0",
-    "papaparse": "^5.4.1",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
-    "@types/node": "20.14.0",
-    "@types/react": "18.3.3",
-    "typescript": "5.5.4",
     "@types/better-sqlite3": "^7.6.12",
+    "@types/node": "20.14.0",
     "@types/papaparse": "^5.3.15",
-    "tsx": "^4.19.2"
+    "@types/react": "18.3.3",
+    "tsx": "^4.19.2",
+    "typescript": "5.5.4"
   }
 }
