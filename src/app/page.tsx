@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { Draft, Profile } from "@/lib/invoices";
+import { countRecords } from "@/lib/csvcount";
 
 type Step = { id: string; tool?: string; why?: string; detail?: string; status: string; summary?: string };
 type Result = { drafts: Draft[]; excluded: { id: string; client: string; amount: number; reason: string }[]; skipped: string[]; summary: string; overdueByCurrency?: Record<string, number>; undrafted: string[]; status?: "complete" | "partial"; total?: number; drafted?: number; remaining?: number; failed?: { id: string; error: string }[]; waitMs?: number; jobId?: string };
@@ -26,6 +27,9 @@ export default function Home() {
   const [profile, setProfile] = useState<Profile>(NO_PROFILE);
   const [fileBase64, setFileBase64] = useState("");
   const [filename, setFilename] = useState("");
+  const [readingFile, setReadingFile] = useState(false);
+  const [importInfo, setImportInfo] = useState<{ sheet: string; sheetCount: number; truncated: boolean; warning?: string } | null>(null);
+  const uploadSeq = useRef(0);
   const [activity, setActivity] = useState<any>({ events: [], replies: [], history: {} });
   const [language, setLanguage] = useState("English");
   const [request, setRequest] = useState("Chase everything that is overdue. Keep it friendly for new ones and firm for the old ones.");
@@ -128,13 +132,37 @@ export default function Home() {
   }
 
   const setP = (k: keyof Profile) => (e: React.ChangeEvent<HTMLInputElement>) => setProfile({ ...profile, [k]: k === "lateFeePercent" ? Number(e.target.value) : e.target.value });
+  // Both file types go through the same path: read, show in the sheet box, report problems. CSV is read in the browser;
+  // Excel is converted by the server (the same code the run uses) so the box shows exactly what will be processed.
   const upload = async (f?: File) => {
-    if (!f) return; setFilename(f.name);
-    if (/\.xlsx?$/i.test(f.name)) {
-      const bytes = new Uint8Array(await f.arrayBuffer()); let binary = ""; bytes.forEach((b) => binary += String.fromCharCode(b));
-      setFileBase64(btoa(binary)); setCsv("");
-    } else { setFileBase64(""); setCsv(await f.text()); }
+    if (!f) return;
+    const seq = ++uploadSeq.current;                       // a slower, older upload must never overwrite a newer one
+    const stale = () => seq !== uploadSeq.current;
+    setError(""); setFileBase64(""); setImportInfo(null); setFilename(f.name); setReadingFile(true);
+    const fail = (msg: string) => { if (stale()) return; setCsv(""); setFilename(""); setImportInfo(null); setError(msg); };
+    try {
+      if (/\.xlsx?$/i.test(f.name)) {
+        if (f.size > 9 * 1024 * 1024) return fail("That Excel file is larger than 9 MB.");
+        setCsv("");
+        const bytes = new Uint8Array(await f.arrayBuffer()); let binary = ""; const step = 0x8000;
+        for (let i = 0; i < bytes.length; i += step) binary += String.fromCharCode(...bytes.subarray(i, i + step));
+        const r = await fetch("/api/preview", { method: "POST", headers: hdr(), body: JSON.stringify({ fileBase64: btoa(binary), filename: f.name, today: ymd() }) });
+        const j = await r.json().catch(() => ({}));
+        if (stale()) return;
+        if (!r.ok) return fail(j.error || "Could not read that file.");
+        setCsv(j.csv); setImportInfo({ sheet: j.sheet, sheetCount: j.sheetCount, truncated: !!j.truncated, warning: j.warning });
+      } else {
+        if (f.size > 2_000_000) return fail("That CSV file is larger than 2 MB.");
+        const text = await f.text();
+        if (stale()) return;
+        if (!text.trim()) return fail("That file is empty.");
+        setCsv(text);
+      }
+    } catch (e: any) { fail(`Could not read ${f.name}: ${e?.message || "unknown error"}`); }
+    finally { if (!stale()) setReadingFile(false); }
   };
+  // Records in the box (header excluded), counted by a CSV-aware counter so a line break inside quotes is not a new row.
+  const sheetRows = countRecords(csv);
   async function markPaid(invoiceId: string) {
     if (!window.confirm(`Mark ${invoiceId} as paid? Paid invoices are never chased again.`)) return;
     const r = await fetch("/api/status", { method: "POST", headers: hdr(), body: JSON.stringify({ invoice_id: invoiceId, status: "paid" }) });
@@ -164,16 +192,18 @@ export default function Home() {
       </details>
 
       <div className="panel">
-        <label>Invoices as CSV or Excel (.csv, .xlsx, .xls) (columns: invoice_id, client, email, amount, due_date, optional currency, status)
-          <textarea className="csv" value={csv} onChange={(e) => { setFileBase64(""); setFilename(""); setCsv(e.target.value); }} placeholder="Paste your sheet here, upload a file, or load the sample." spellCheck={false} /></label>
+        <label>Invoices as CSV or Excel (.csv, .xlsx, .xls; for Excel only the first worksheet is imported) (columns: invoice_id, client, email, amount, due_date, optional currency, status)
+          <textarea className="csv" value={csv} onChange={(e) => { setFileBase64(""); setFilename(""); setImportInfo(null); setCsv(e.target.value); }} placeholder={readingFile ? "Reading your Excel file…" : "Paste your sheet here, upload a file, or load the sample."} spellCheck={false} /></label>
+        {sheetRows > 0 && <p className="small" style={{ margin: "6px 0 0" }}>{sheetRows} row{sheetRows === 1 ? "" : "s"} loaded{filename ? ` from ${filename}` : ""}.{importInfo ? ` Imported worksheet “${importInfo.sheet}”${importInfo.sheetCount > 1 ? ` (the first of ${importInfo.sheetCount}; the other worksheets are ignored)` : ""}.` : ""}{sheetRows > 500 ? " Only the first 500 rows are processed." : ""}{importInfo?.truncated ? " This sheet is very large: only its first 5,000 rows were read." : ""}</p>}
+        {importInfo?.warning && <p className="failed small" style={{ margin: "6px 0 0" }}>{importInfo.warning}</p>}
         <div className="row">
-          <button onClick={() => { setFileBase64(""); setFilename(""); setCsv(sample()); }}>Load sample data</button>
+          <button onClick={() => { uploadSeq.current++; setReadingFile(false); setFileBase64(""); setFilename(""); setImportInfo(null); setError(""); setCsv(sample()); }}>Load sample data</button>
           <label style={{ margin: 0 }}>or upload <input type="file" accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => upload(e.target.files?.[0])} style={{ width: "auto", border: 0, background: "none" }} /></label>
         </div>
         <label style={{ marginTop: 12 }}>What should the agent do?<textarea value={request} onChange={(e) => setRequest(e.target.value)} /></label>
         <div className="row">
           <label style={{ margin: 0 }}>Email language <select style={{ width: "auto" }} value={language} onChange={(e) => setLanguage(e.target.value)}>{LANGS.map((x) => <option key={x}>{x}</option>)}</select></label>
-          <button className="primary" disabled={busy || !profile.business.trim() || (!csv.trim() && !fileBase64) || request.length < 5} onClick={() => run(false)}>{busy ? "Working…" : "Chase overdue invoices"}</button>
+          <button className="primary" disabled={busy || !profile.business.trim() || (!csv.trim() && !fileBase64) || readingFile || request.length < 5} onClick={() => run(false)}>{busy ? "Working…" : "Chase overdue invoices"}</button>
           {busy && <button onClick={() => { stopRef.current = true; }}>Pause</button>}
           {!busy && jobId && (res?.status === "partial" || (!res && !!error)) && <button className="primary" onClick={() => run(true)}>Continue{res?.remaining ? ` (${res.remaining} left)` : ""}</button>}
         </div>
