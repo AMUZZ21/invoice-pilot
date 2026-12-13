@@ -27,7 +27,7 @@
 11. [Spreadsheet format and limits](#spreadsheet-format-and-limits)
 12. [Run it yourself](#run-it-yourself)
 13. [Configuration](#configuration)
-14. [Walkthrough for judges](#walkthrough-for-judges)
+14. [Walkthrough](#walkthrough)
 15. [Tests and evaluation](#tests-and-evaluation)
 16. [API reference](#api-reference)
 17. [Project structure](#project-structure)
@@ -419,7 +419,7 @@ Full steps are in [`docs/DEPLOY_FREE.md`](docs/DEPLOY_FREE.md). In short: push t
 | `SEND_LIVE`, `RESEND_API_KEY`, `RESEND_FROM` | off | Optional live sending, local development only |
 | `INBOUND_WEBHOOK_SECRET` | none | Bearer token for the inbound reply webhook |
 
-## Walkthrough for judges
+## Walkthrough
 
 1. **Main task.** Open the live app, click **Load sample data** (or upload the DataBrighten file), enter a business name, and click **Chase overdue invoices**. With the DataBrighten file expect: a plan, a progress list with tool names and reasons, **16 drafts**, **84 skipped (Already paid)**, overdue **USD 55,320.32**, and "Nothing has been sent".
 2. **A variation.** Change the request to "Only chase Foxglove" (or "Chase everything except Redwood Print Shop", or "Only invoices over $5,000") and pick **Spanish** in the language box (the language is a setting, not part of the request text). Expect 3 drafts (INV-24012, INV-24081, INV-24100) written in Spanish. To exercise the exchange-rate API, choose an equivalent currency before running.
@@ -510,3 +510,4 @@ The DataBrighten file was also run through the app's own parser and rules to con
 - Test data: [DataBrighten sample invoice dataset](https://databrighten.com/datasets/invoices/) (synthetic, seed 42; the source page states CC0, free for any use). `datasets/source/invoices-100.csv` is an unmodified copy; the other files in `datasets/` are adapted from it by `scripts/convert_databrighten.py` as described above. Credit to DataBrighten is appropriate even though the page states no attribution requirement.
 - Exchange rates: [Frankfurter](https://frankfurter.dev) (European Central Bank reference rates).
 - Built with Next.js, React, better-sqlite3, Papa Parse and SheetJS.
+- Build assistance: Claude and ChatGPT 
